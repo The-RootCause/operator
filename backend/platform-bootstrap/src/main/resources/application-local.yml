@@ -1,0 +1,11 @@
+# Activate with SPRING_PROFILES_ACTIVE=local (see ../../../CLAUDE.md "Local dev without Docker
+# rebuilds"). Everything else in application.yml already defaults correctly for a host-run process
+# against the rest of the stack still running in Docker Compose (SPRING_DATASOURCE_URL ->
+# localhost:25432 — infra/docker-compose.yml publishes postgres directly to the host). Trace export is
+# off unless you export PLATFORM_OBSERVABILITY_EXPORTERS_0_* in your shell (see SETUP.md
+# "Observability").
+
+# Seed user dev/dev as OWNER of org `acme-dev` on a fresh DB (see DevOrgSeeder).
+platform:
+  dev-seed:
+    enabled: true

@@ -1,0 +1,34 @@
+/* Agents flow canvas (2026-11 redesign): white 12px-radius bordered surface with a dot
+   grid; node chrome itself is Tailwind (design tokens) inside `agents-hierarchy-graph.tsx`. Only
+   the React Flow internals that can't take a className live here. */
+
+.canvas {
+  position: relative;
+  border-radius: var(--radius-card);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--card);
+}
+
+.canvas :global(.react-flow__node) {
+  border: none;
+  background: transparent;
+  padding: 0;
+  box-shadow: none;
+}
+
+.handle {
+  width: 6px;
+  height: 6px;
+  min-width: 0;
+  min-height: 0;
+  border: none;
+  background: transparent;
+  opacity: 0;
+}
+
+/* React Flow draws the dot grid as an SVG `fill` attribute, which can't resolve a CSS variable —
+   set it from CSS instead (1px dots in the border color, 18px apart). */
+.canvas :global(.react-flow__background-pattern.dots) {
+  fill: var(--border);
+}

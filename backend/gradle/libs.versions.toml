@@ -1,0 +1,172 @@
+# Single source of truth for every explicit dependency/plugin version in the backend build.
+# Libraries without a `version` here are deliberately unversioned: their version comes from a BOM
+# (the Spring Boot BOM imported by the dependency-management plugin in the root build.gradle.kts,
+# or a platform(...) BOM such as langchain4j-bom / opentelemetry-bom / grpc-bom declared next to
+# them in the module's build file). Version-rationale comments live next to each entry below.
+# BOMs are referenced as `platform(libs.x.bom.get())`: the lazy `platform(libs.x.bom)` form adds the
+# platform after every eagerly-added dependency, which resolves the same versions but reorders the
+# classpath (verified by diffing resolved classpaths before/after the catalog migration).
+
+[versions]
+springBoot = "3.4.1"
+springDependencyManagement = "1.1.7"
+lombok = "1.18.36"
+# Pinned to 1.20.0 (previously 1.0.0-beta4). As of this BOM, langchain4j-core/
+# -open-ai/-anthropic are promoted to stable and resolve to 1.20.0 (the BOM's
+# langchain4j.stable.version property), while langchain4j-pgvector and langchain4j-mcp are still
+# beta-only and resolve to 1.20.0-beta30 (langchain4j.beta.version) — but critically, unlike the
+# old beta4 line (where pgvector/mcp/anthropic had stalled *outside* the BOM's own version
+# management), the BOM itself now declares both properties consistently, so all five modules this
+# backend needs (langchain4j-core/-open-ai/-anthropic/-pgvector/-mcp) resolve to a coherent,
+# actually-published set under this single BOM version — verified directly against the published
+# POM: https://repo1.maven.org/maven2/dev/langchain4j/langchain4j-bom/1.20.0/langchain4j-bom-1.20.0.pom
+langchain4j = "1.20.0"
+# Used by platform-langchain4j's manual OpenTelemetry tracing (OpenInference attributes, exported
+# over OTLP to any number of configured destinations — see that module's
+# com.platform.langchain4j.observability package). Not related to LangChain4j itself; pinned via the
+# opentelemetry-bom so opentelemetry-api/-sdk/-exporter-otlp always resolve to one coherent set.
+openTelemetry = "1.51.0"
+opentelemetryProto = "1.8.0-alpha"
+# Used by platform-langchain4j's JsSandboxToolExecutor (sandboxed JAVASCRIPT tool kind) via
+# org.graalvm.polyglot:polyglot (the embedding API — a real jar) + org.graalvm.polyglot:js-community
+# (a dependency-umbrella POM that pulls in the actual GraalJS engine implementation jars — no jar of
+# its own, verified via its own maven-metadata.xml, not just search.maven.org's index). Both
+# artifacts publish under the same version line; 25.3.4.1 verified as the latest actually-published
+# release of both on Maven Central at the time this was added:
+# https://repo1.maven.org/maven2/org/graalvm/polyglot/polyglot/maven-metadata.xml
+# https://repo1.maven.org/maven2/org/graalvm/polyglot/js-community/maven-metadata.xml
+# Runs as a plain library on any JDK 21 HotSpot JVM (no GraalVM installation required) — see
+# GraalVM's own docs on using the polyglot embedding API "on the JVM" rather than as a native image;
+# slower (interpreted, no Truffle JIT) than a real GraalVM distribution, but functionally complete
+# and correctly sandboxed either way, which is all a tool-execution sandbox needs.
+graalvmPolyglot = "25.3.4.1"
+grpc = "1.77.0"
+# Pinned to the exact AWS SDK version langchain4j-bedrock already resolves for bedrockruntime.
+awsSdkBedrock = "2.41.34"
+# 2.8.x targets Spring Boot 3.4.x.
+springdoc = "2.8.6"
+nettySocketio = "2.0.14"
+socketioClient = "2.1.2"
+githubApi = "1.327"
+javaJwt = "4.4.0"
+# github-api's POM marks jjwt-* optional (jjwt.suite.version 0.12.6) — see platform-github-sync.
+jjwt = "0.12.6"
+jsoup = "1.18.1"
+pdfbox = "3.0.3"
+jsonata = "0.9.11"
+jsonSchemaValidator = "1.5.9"
+mapstruct = "1.6.3"
+# Only platform-persistence's tests pin this explicitly; elsewhere Testcontainers is BOM-managed.
+testcontainersPinned = "1.20.4"
+
+[libraries]
+# --- BOMs ---
+spring-boot-dependencies = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "springBoot" }
+langchain4j-bom = { module = "dev.langchain4j:langchain4j-bom", version.ref = "langchain4j" }
+opentelemetry-bom = { module = "io.opentelemetry:opentelemetry-bom", version.ref = "openTelemetry" }
+grpc-bom = { module = "io.grpc:grpc-bom", version.ref = "grpc" }
+
+# --- Spring (versions from the Spring Boot BOM) ---
+spring-boot = { module = "org.springframework.boot:spring-boot" }
+spring-boot-starter = { module = "org.springframework.boot:spring-boot-starter" }
+spring-boot-starter-web = { module = "org.springframework.boot:spring-boot-starter-web" }
+spring-boot-starter-webflux = { module = "org.springframework.boot:spring-boot-starter-webflux" }
+spring-boot-starter-security = { module = "org.springframework.boot:spring-boot-starter-security" }
+spring-boot-starter-oauth2-client = { module = "org.springframework.boot:spring-boot-starter-oauth2-client" }
+spring-boot-starter-data-jpa = { module = "org.springframework.boot:spring-boot-starter-data-jpa" }
+spring-boot-starter-actuator = { module = "org.springframework.boot:spring-boot-starter-actuator" }
+spring-boot-starter-validation = { module = "org.springframework.boot:spring-boot-starter-validation" }
+spring-boot-devtools = { module = "org.springframework.boot:spring-boot-devtools" }
+spring-boot-starter-test = { module = "org.springframework.boot:spring-boot-starter-test" }
+spring-boot-testcontainers = { module = "org.springframework.boot:spring-boot-testcontainers" }
+spring-session-jdbc = { module = "org.springframework.session:spring-session-jdbc" }
+spring-security-test = { module = "org.springframework.security:spring-security-test" }
+spring-web = { module = "org.springframework:spring-web" }
+spring-context = { module = "org.springframework:spring-context" }
+spring-tx = { module = "org.springframework:spring-tx" }
+
+# --- Other BOM-managed (Spring Boot BOM) ---
+jackson-databind = { module = "com.fasterxml.jackson.core:jackson-databind" }
+reactor-core = { module = "io.projectreactor:reactor-core" }
+httpclient5 = { module = "org.apache.httpcomponents.client5:httpclient5" }
+slf4j-api = { module = "org.slf4j:slf4j-api" }
+snakeyaml = { module = "org.yaml:snakeyaml" }
+flyway-core = { module = "org.flywaydb:flyway-core" }
+flyway-database-postgresql = { module = "org.flywaydb:flyway-database-postgresql" }
+postgresql = { module = "org.postgresql:postgresql" }
+junit-jupiter = { module = "org.junit.jupiter:junit-jupiter" }
+junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }
+testcontainers-postgresql = { module = "org.testcontainers:postgresql" }
+testcontainers-junit-jupiter = { module = "org.testcontainers:junit-jupiter" }
+testcontainers-postgresql-pinned = { module = "org.testcontainers:postgresql", version.ref = "testcontainersPinned" }
+testcontainers-junit-jupiter-pinned = { module = "org.testcontainers:junit-jupiter", version.ref = "testcontainersPinned" }
+
+# --- LangChain4j (versions from langchain4j-bom) ---
+langchain4j = { module = "dev.langchain4j:langchain4j" }
+langchain4j-core = { module = "dev.langchain4j:langchain4j-core" }
+langchain4j-open-ai = { module = "dev.langchain4j:langchain4j-open-ai" }
+langchain4j-anthropic = { module = "dev.langchain4j:langchain4j-anthropic" }
+langchain4j-pgvector = { module = "dev.langchain4j:langchain4j-pgvector" }
+langchain4j-mcp = { module = "dev.langchain4j:langchain4j-mcp" }
+langchain4j-skills = { module = "dev.langchain4j:langchain4j-skills" }
+langchain4j-qdrant = { module = "dev.langchain4j:langchain4j-qdrant" }
+langchain4j-cohere = { module = "dev.langchain4j:langchain4j-cohere" }
+langchain4j-jina = { module = "dev.langchain4j:langchain4j-jina" }
+langchain4j-voyage-ai = { module = "dev.langchain4j:langchain4j-voyage-ai" }
+langchain4j-pinecone = { module = "dev.langchain4j:langchain4j-pinecone" }
+langchain4j-weaviate = { module = "dev.langchain4j:langchain4j-weaviate" }
+langchain4j-milvus = { module = "dev.langchain4j:langchain4j-milvus" }
+langchain4j-chroma = { module = "dev.langchain4j:langchain4j-chroma" }
+langchain4j-elasticsearch = { module = "dev.langchain4j:langchain4j-elasticsearch" }
+langchain4j-opensearch = { module = "dev.langchain4j:langchain4j-opensearch" }
+langchain4j-mongodb-atlas = { module = "dev.langchain4j:langchain4j-mongodb-atlas" }
+langchain4j-azure-ai-search = { module = "dev.langchain4j:langchain4j-azure-ai-search" }
+langchain4j-azure-cosmos-mongo-vcore = { module = "dev.langchain4j:langchain4j-azure-cosmos-mongo-vcore" }
+langchain4j-azure-cosmos-nosql = { module = "dev.langchain4j:langchain4j-azure-cosmos-nosql" }
+langchain4j-cassandra = { module = "dev.langchain4j:langchain4j-cassandra" }
+langchain4j-couchbase = { module = "dev.langchain4j:langchain4j-couchbase" }
+langchain4j-infinispan = { module = "dev.langchain4j:langchain4j-infinispan" }
+langchain4j-mariadb = { module = "dev.langchain4j:langchain4j-mariadb" }
+langchain4j-oracle = { module = "dev.langchain4j:langchain4j-oracle" }
+langchain4j-vespa = { module = "dev.langchain4j:langchain4j-vespa" }
+langchain4j-coherence = { module = "dev.langchain4j:langchain4j-coherence" }
+langchain4j-tablestore = { module = "dev.langchain4j:langchain4j-tablestore" }
+langchain4j-vertex-ai = { module = "dev.langchain4j:langchain4j-vertex-ai" }
+langchain4j-vertex-ai-gemini = { module = "dev.langchain4j:langchain4j-vertex-ai-gemini" }
+langchain4j-watsonx = { module = "dev.langchain4j:langchain4j-watsonx" }
+langchain4j-onnx-scoring = { module = "dev.langchain4j:langchain4j-onnx-scoring" }
+langchain4j-bedrock = { module = "dev.langchain4j:langchain4j-bedrock" }
+langchain4j-mistral-ai = { module = "dev.langchain4j:langchain4j-mistral-ai" }
+langchain4j-google-ai-gemini = { module = "dev.langchain4j:langchain4j-google-ai-gemini" }
+langchain4j-hugging-face = { module = "dev.langchain4j:langchain4j-hugging-face" }
+
+# --- OpenTelemetry (versions from opentelemetry-bom) ---
+opentelemetry-api = { module = "io.opentelemetry:opentelemetry-api" }
+opentelemetry-sdk = { module = "io.opentelemetry:opentelemetry-sdk" }
+opentelemetry-exporter-otlp = { module = "io.opentelemetry:opentelemetry-exporter-otlp" }
+opentelemetry-exporter-otlp-common = { module = "io.opentelemetry:opentelemetry-exporter-otlp-common" }
+opentelemetry-proto = { module = "io.opentelemetry.proto:opentelemetry-proto", version.ref = "opentelemetryProto" }
+
+# --- Explicitly versioned ---
+lombok = { module = "org.projectlombok:lombok", version.ref = "lombok" }
+graalvm-polyglot = { module = "org.graalvm.polyglot:polyglot", version.ref = "graalvmPolyglot" }
+graalvm-js-community = { module = "org.graalvm.polyglot:js-community", version.ref = "graalvmPolyglot" }
+aws-sdk-bedrock = { module = "software.amazon.awssdk:bedrock", version.ref = "awsSdkBedrock" }
+springdoc-openapi-starter-webmvc-ui = { module = "org.springdoc:springdoc-openapi-starter-webmvc-ui", version.ref = "springdoc" }
+netty-socketio = { module = "com.corundumstudio.socketio:netty-socketio", version.ref = "nettySocketio" }
+socketio-client = { module = "io.socket:socket.io-client", version.ref = "socketioClient" }
+github-api = { module = "org.kohsuke:github-api", version.ref = "githubApi" }
+java-jwt = { module = "com.auth0:java-jwt", version.ref = "javaJwt" }
+jjwt-api = { module = "io.jsonwebtoken:jjwt-api", version.ref = "jjwt" }
+jjwt-impl = { module = "io.jsonwebtoken:jjwt-impl", version.ref = "jjwt" }
+jjwt-jackson = { module = "io.jsonwebtoken:jjwt-jackson", version.ref = "jjwt" }
+jsoup = { module = "org.jsoup:jsoup", version.ref = "jsoup" }
+pdfbox = { module = "org.apache.pdfbox:pdfbox", version.ref = "pdfbox" }
+jsonata = { module = "com.dashjoin:jsonata", version.ref = "jsonata" }
+json-schema-validator = { module = "com.networknt:json-schema-validator", version.ref = "jsonSchemaValidator" }
+mapstruct = { module = "org.mapstruct:mapstruct", version.ref = "mapstruct" }
+mapstruct-processor = { module = "org.mapstruct:mapstruct-processor", version.ref = "mapstruct" }
+
+[plugins]
+spring-boot = { id = "org.springframework.boot", version.ref = "springBoot" }
+spring-dependency-management = { id = "io.spring.dependency-management", version.ref = "springDependencyManagement" }

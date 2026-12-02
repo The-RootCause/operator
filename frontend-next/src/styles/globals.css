@@ -1,0 +1,910 @@
+/* Cascade-layer order (2026-11 redesign): antd's CSS-in-JS is emitted into `@layer antd`
+   (`AntdRegistry layer` in lobe-antd-provider.tsx) and ordered between Tailwind's `base` and
+   `utilities`, so Tailwind utility classes on/inside antd-rendered elements win over antd's
+   zero-specificity globals (e.g. antd's `:where(.css-…) a { color: colorLink }`, which otherwise
+   painted every Tailwind-styled <Link> blue). Must precede the Tailwind import to fix the order. */
+@layer theme, base, antd, components, utilities;
+
+@import 'tailwindcss';
+
+@import 'tw-animate-css';
+
+@custom-variant dark (&:is(.dark *));
+
+/* Base UI exposes orientation as data-orientation="…"; the base-nova
+   components style it via these shorthand variants. */
+@custom-variant data-horizontal (&[data-orientation='horizontal']);
+@custom-variant data-vertical (&[data-orientation='vertical']);
+
+/* Sidebar icon rail (`components/layout/platform-shell.tsx` sets `data-sidebar-mode` on the shell
+   root): `rail:` styles apply while the sidebar renders as the collapsed icon rail — explicitly
+   collapsed at ≥ md (48rem), or with no saved choice ("auto") between md and xl (80rem). Below md
+   the sidebar is a drawer (always expanded), so `rail:` never applies there. Breakpoints are
+   Tailwind's default `md`/`xl`. */
+@custom-variant rail {
+  @media (width >= 48rem) {
+    &:where([data-sidebar-mode='collapsed'] *) {
+      @slot;
+    }
+  }
+  @media (width >= 48rem) and (width < 80rem) {
+    &:where([data-sidebar-mode='auto'] *) {
+      @slot;
+    }
+  }
+}
+
+@import './theme.css';
+
+/* ============================================================
+   Platform chrome hairline (the app is edge-to-edge: no floating-card outer frame, no
+   inset/backdrop/shadow). `--platform-hairline` is a subtle divider color (header bottom border, sidebar right border), deliberately
+   independent of the 10 selectable `[data-theme]` OKLCH brand presets (theme.config.ts) since it's
+   systemwide chrome, not a brand color — keyed off next-themes' `.dark` class like the rest of this
+   file, not off `[data-theme='...']`. Consumed by `platform-header.tsx`/`platform-sidebar.tsx`.
+   ============================================================ */
+:root {
+  --platform-hairline: var(--border);
+}
+
+/* Shared design-system primitives. Small, deliberately few — most layout is
+   Tailwind utilities at the call site; these exist for the handful of patterns that repeat on
+   nearly every screen and would otherwise be copy-pasted class soup:
+   - `.ap-eyebrow`: the 11px uppercase 0.06em-tracked muted label (table headers, section labels,
+     sidebar group labels).
+   - `.ap-mono`: JetBrains Mono for slugs/ids/branch names/keys.
+   - `.ap-kbd`: the tiny bordered key-chip (⌘K, `{{`).
+*/
+.ap-eyebrow {
+  font-size: var(--font-size-caption);
+  font-weight: var(--font-weight-medium);
+  letter-spacing: var(--letter-spacing-eyebrow);
+  text-transform: uppercase;
+  color: var(--ink-5);
+}
+
+.ap-mono {
+  font-family: var(--font-family-mono);
+}
+
+.ap-kbd {
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-caption);
+  line-height: var(--line-height-snug);
+  padding: 0 5px;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-tag);
+  background: var(--card);
+  color: var(--ink-5);
+}
+
+/* antd Table header cells — the design's tables use an 11px uppercase tracked eyebrow header on a
+   subtle surface. One global rule rather than per-table `title`
+   styling so every existing antd `Table` in `(platform)` picks it up. */
+.ant-table-wrapper .ant-table-thead > tr > th {
+  font-size: var(--font-size-caption) !important;
+  font-weight: var(--font-weight-medium) !important;
+  letter-spacing: var(--letter-spacing-eyebrow);
+  text-transform: uppercase;
+  color: var(--ink-5) !important;
+}
+
+.ant-table-wrapper .ant-table-thead > tr > th::before {
+  display: none;
+}
+
+/* antd v6 ships a legacy back-compat rule, `.ant-btn-primary:not(:disabled)`, that computes the
+   primary button's text color via a relative-color contrast formula against the *unmodified*
+   global `colorPrimary` seed (still antd's stock blue — see `lobe-antd-provider.tsx`'s
+   `customTheme={{primaryColor:'blue', ...}}`), entirely bypassing the `theme.components.Button`
+   token override set there for the monochrome solid-button look. Its selector
+   specificity (0,2,0: one class + `:not()`) beats the new token-driven system's own
+   `:where(...).ant-btn { color: var(--ant-btn-text-color) }` rule, whose `:where()` wrapper
+   contributes zero specificity — confirmed by walking `document.styleSheets` for every rule
+   matching a live primary button via Playwright: the legacy rule was the one actually winning,
+   producing invisible black-on-black text on first attempt. Force it here rather than fight
+   antd's internal cssinjs generation — `.ant-btn.ant-btn-primary:not(:disabled)` (two classes,
+   specificity 0,3,0) rather than just `.ant-btn-primary:not(:disabled)` (0,2,0): with `!important`
+   on both sides (antd's own rule turned out to carry `!important` too), a tie is broken by
+   specificity first and only falls back to source order after that — the single-class version
+   still lost to antd's later-inserted `<style>` tag despite matching `!important`. */
+.ant-btn.ant-btn-primary:not(:disabled) {
+  color: var(--primary-foreground) !important;
+}
+
+/* Same shape of fix as the Button override above, for `Switch`: antd v6's Switch style generator
+   (`node_modules/antd/es/switch/style/index.js`) computes its checked-track color as
+   `switchColor: token.colorPrimary` *inside* `genStyleHooks`'s own token merge — i.e. after any
+   `theme.components.Switch` override would apply, so setting a `Switch` component-token override in
+   `lobe-antd-provider.tsx` (the normal fix, used for `Table`/`Layout`/`Button`) has no effect here; the generated rule references the
+   *global* `--ant-color-primary` var directly, not a component-scoped alias. Confirmed live via
+   Playwright (`agents/[agentId]/subagents`'s three permission-toggle `Switch`es, seeded data):
+   `.ant-switch.ant-switch-checked { background: var(--ant-color-primary); }` — antd's stock blue,
+   not the monochrome-black direction the rest of the app's primary UI already uses (Button, above).
+   Overriding the global `--ant-color-primary` seed itself was ruled out for the same reason the
+   Button fix above stayed component-scoped: it would also recolor links/Select-focus/Checkbox/
+   Radio, which deliberately stay blue. Same specificity trick as the
+   Button rule: antd's generated selector is `:where(...).ant-switch...` (zero specificity from
+   `:where()`), so a plain two-class selector wins without needing `!important` — kept anyway to
+   match the Button rule's defensiveness against cssinjs re-insertion order. */
+.ant-switch.ant-switch-checked:not(.ant-switch-disabled) {
+  background: var(--primary) !important;
+}
+
+.ant-switch.ant-switch-checked:hover:not(.ant-switch-disabled) {
+  background: var(--primary-hover, color-mix(in oklch, var(--primary), var(--background) 15%)) !important;
+}
+
+/* Status-pill retint, applied globally via `STATUS_COLORS` (components/platform/status-colors.ts)
+   rather than per-page: soft tinted background + neutral ink text + no border, not
+   antd's own default `outlined` Tag look (colored border + colored text). Overriding antd's
+   generated preset-color rule the same way as the Button/Switch fixes above — `genPresetColor`
+   (node_modules/antd/es/tag/style/presetCmp.js) emits plain two-class selectors
+   (`.ant-tag.ant-tag-<color>:not(.ant-tag-disabled)`), not `:where()`-wrapped, so this needs
+   matching specificity plus `!important` to reliably win regardless of antd's cssinjs insertion
+   order (same reasoning as the Button rule's comment above). Only the four *named* semantic colors
+   from `STATUS_COLORS` are covered — `color="default"` (the `neutral` tone) already renders as a
+   borderless neutral-ink pill with nothing to override.
+
+   Background step: antd's own generated light tint (`--ant-<color>-1`, the preset ramp's
+   first/lightest step) works for green (`--ant-green-1` → `#f4fdeb`, a real pale green) but NOT
+   for the other three: canvas `getImageData` sampling (not just reading the CSS) shows that `--ant-red-1` is `#fffbff`,
+   `--ant-gold-1` is `#fffdff`, and `--ant-blue-1` is `#fcfcff` — all functionally indistinguishable
+   from plain white, so a "Failed"/error pill rendered with no visible colored background at all
+   next to a clearly-tinted green "Success" pill. `--ant-<color>-2` is the smallest ramp step where
+   all four colors are reliably visible (`--ant-red-2` → `#fff3f3`, a real pale pink) — switched to
+   that step for all four, not just the broken three, so every tone sits at the same relative
+   saturation instead of mixing ramp steps. `data-table-status-badge.tsx` (the shadcn-side
+   equivalent for the `data-table` kit) got the identical `-1`→`-2` change for the same reason. */
+.ant-tag.ant-tag-green:not(.ant-tag-disabled),
+.ant-tag.ant-tag-red:not(.ant-tag-disabled),
+.ant-tag.ant-tag-gold:not(.ant-tag-disabled),
+.ant-tag.ant-tag-blue:not(.ant-tag-disabled) {
+  border-color: transparent !important;
+  color: var(--foreground) !important;
+}
+
+/* Tinted with the design system's own status tokens (soft bg + status-colored text, as on the
+   "Published"/"Draft"/"1 conflict" pills) instead of antd's preset
+   ramps + neutral ink. */
+.ant-tag.ant-tag-green:not(.ant-tag-disabled) {
+  background-color: var(--success-soft, var(--ant-green-2)) !important;
+  color: var(--success-text, var(--foreground)) !important;
+}
+
+.ant-tag.ant-tag-red:not(.ant-tag-disabled) {
+  background-color: var(--danger-soft, var(--ant-red-2)) !important;
+  color: var(--danger-text, var(--foreground)) !important;
+}
+
+.ant-tag.ant-tag-gold:not(.ant-tag-disabled),
+.ant-tag.ant-tag-orange:not(.ant-tag-disabled) {
+  background-color: var(--warning-soft, var(--ant-gold-2)) !important;
+  color: var(--warning-text, var(--foreground)) !important;
+  border-color: transparent !important;
+}
+
+.ant-tag.ant-tag-blue:not(.ant-tag-disabled) {
+  background-color: var(--primary-soft, var(--ant-blue-2)) !important;
+  color: var(--primary-text, var(--foreground)) !important;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+
+  /* Global scrollbar styling to match ScrollArea */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background-color: var(--border);
+    border-radius: 9999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--muted-foreground);
+  }
+}
+
+/* View Transition Wave Effect */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  /* Ensure the outgoing view (old theme) is beneath */
+  z-index: 0;
+}
+
+::view-transition-new(root) {
+  /* Ensure the incoming view (new theme) is always on top */
+  z-index: 1;
+}
+
+@keyframes reveal {
+  from {
+    /* Use CSS variables for the origin, defaulting to center if not set */
+    clip-path: circle(0% at var(--x, 50%) var(--y, 50%));
+    opacity: 0.7;
+  }
+  to {
+    /* Use CSS variables for the origin, defaulting to center if not set */
+    clip-path: circle(150% at var(--x, 50%) var(--y, 50%));
+    opacity: 1;
+  }
+}
+
+::view-transition-new(root) {
+  /* Apply the reveal animation */
+  animation: reveal 0.4s ease-in-out forwards;
+}
+
+/* Base UI sets --accordion-panel-height on Accordion.Panel, but tw-animate-css's
+   accordion keyframes only read the radix-era variable. Redefine them (later in
+   the cascade, so these win) with a Base UI fallback so expand/collapse animates
+   instead of snapping to `auto`. */
+@keyframes accordion-down {
+  from {
+    height: 0;
+  }
+  to {
+    height: var(--radix-accordion-content-height, var(--accordion-panel-height, auto));
+  }
+}
+
+@keyframes accordion-up {
+  from {
+    height: var(--radix-accordion-content-height, var(--accordion-panel-height, auto));
+  }
+  to {
+    height: 0;
+  }
+}
+
+/* ============================================================
+   shadcn chat utilities — scroll-fade + shimmer
+   Verbatim from shadcn/tailwind.css (shipped by `npx shadcn init`).
+   ============================================================ */
+
+/* scroll-fade */
+@property --scroll-fade-t {
+  syntax: '<length-percentage>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --scroll-fade-b {
+  syntax: '<length-percentage>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --scroll-fade-s {
+  syntax: '<length-percentage>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --scroll-fade-e {
+  syntax: '<length-percentage>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --scroll-fade-mask {
+  syntax: '*';
+  inherits: false;
+}
+
+@theme inline {
+  @keyframes scroll-fade-reveal-t {
+    from {
+      --scroll-fade-t: 0px;
+    }
+    to {
+      --scroll-fade-t: var(
+        --_scroll-fade-size-t,
+        var(--scroll-fade-size, min(12%, calc(var(--spacing) * 10)))
+      );
+    }
+  }
+  @keyframes scroll-fade-reveal-b {
+    from {
+      --scroll-fade-b: var(
+        --_scroll-fade-size-b,
+        var(--scroll-fade-size, min(12%, calc(var(--spacing) * 10)))
+      );
+    }
+    to {
+      --scroll-fade-b: 0px;
+    }
+  }
+  @keyframes scroll-fade-reveal-s {
+    from {
+      --scroll-fade-s: 0px;
+    }
+    to {
+      --scroll-fade-s: var(
+        --_scroll-fade-size-s,
+        var(--scroll-fade-size, min(12%, calc(var(--spacing) * 10)))
+      );
+    }
+  }
+  @keyframes scroll-fade-reveal-e {
+    from {
+      --scroll-fade-e: var(
+        --_scroll-fade-size-e,
+        var(--scroll-fade-size, min(12%, calc(var(--spacing) * 10)))
+      );
+    }
+    to {
+      --scroll-fade-e: 0px;
+    }
+  }
+}
+
+@utility scroll-fade {
+  --_scroll-fade-size-t: var(
+    --scroll-fade-t-size,
+    var(--scroll-fade-size, min(12%, calc(var(--spacing) * 10)))
+  );
+  --_scroll-fade-size-b: var(
+    --scroll-fade-b-size,
+    var(--scroll-fade-size, min(12%, calc(var(--spacing) * 10)))
+  );
+  --scroll-fade-block: linear-gradient(
+    to bottom,
+    transparent 0,
+    var(--foreground) var(--scroll-fade-t, 0px),
+    var(--foreground) calc(100% - var(--scroll-fade-b, 0px)),
+    transparent 100%
+  );
+  -webkit-mask-image: var(--scroll-fade-mask, var(--scroll-fade-block));
+  mask-image: var(--scroll-fade-mask, var(--scroll-fade-block));
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+
+  @supports (animation-timeline: scroll()) {
+    animation:
+      scroll-fade-reveal-t 1ms ease-in-out,
+      scroll-fade-reveal-b 1ms ease-in-out;
+    animation-timeline: scroll(self y), scroll(self y);
+    animation-range:
+      0 var(--scroll-fade-reveal, calc(var(--spacing) * 24)),
+      calc(100% - var(--scroll-fade-reveal, calc(var(--spacing) * 24))) 100%;
+    animation-fill-mode: both;
+  }
+
+  @supports not (animation-timeline: scroll()) {
+    --scroll-fade-t: var(--_scroll-fade-size-t);
+    --scroll-fade-b: var(--_scroll-fade-size-b);
+  }
+}
+
+@utility scroll-fade-y {
+  --_scroll-fade-size-t: var(
+    --scroll-fade-t-size,
+    var(--scroll-fade-size, min(12%, calc(var(--spacing) * 10)))
+  );
+  --_scroll-fade-size-b: var(
+    --scroll-fade-b-size,
+    var(--scroll-fade-size, min(12%, calc(var(--spacing) * 10)))
+  );
+  --scroll-fade-block: linear-gradient(
+    to bottom,
+    transparent 0,
+    var(--foreground) var(--scroll-fade-t, 0px),
+    var(--foreground) calc(100% - var(--scroll-fade-b, 0px)),
+    transparent 100%
+  );
+  -webkit-mask-image: var(--scroll-fade-mask, var(--scroll-fade-block));
+  mask-image: var(--scroll-fade-mask, var(--scroll-fade-block));
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+
+  @supports (animation-timeline: scroll()) {
+    animation:
+      scroll-fade-reveal-t 1ms ease-in-out,
+      scroll-fade-reveal-b 1ms ease-in-out;
+    animation-timeline: scroll(self y), scroll(self y);
+    animation-range:
+      0 var(--scroll-fade-reveal, calc(var(--spacing) * 24)),
+      calc(100% - var(--scroll-fade-reveal, calc(var(--spacing) * 24))) 100%;
+    animation-fill-mode: both;
+  }
+
+  @supports not (animation-timeline: scroll()) {
+    --scroll-fade-t: var(--_scroll-fade-size-t);
+    --scroll-fade-b: var(--_scroll-fade-size-b);
+  }
+}
+
+@utility scroll-fade-x {
+  --_scroll-fade-size-s: var(
+    --scroll-fade-s-size,
+    var(--scroll-fade-size, min(12%, calc(var(--spacing) * 10)))
+  );
+  --_scroll-fade-size-e: var(
+    --scroll-fade-e-size,
+    var(--scroll-fade-size, min(12%, calc(var(--spacing) * 10)))
+  );
+  --scroll-fade-inline: linear-gradient(
+    to right,
+    transparent 0,
+    var(--foreground) var(--scroll-fade-s, 0px),
+    var(--foreground) calc(100% - var(--scroll-fade-e, 0px)),
+    transparent 100%
+  );
+  &:where([dir='rtl'], [dir='rtl'] *) {
+    --scroll-fade-inline: linear-gradient(
+      to left,
+      transparent 0,
+      var(--foreground) var(--scroll-fade-s, 0px),
+      var(--foreground) calc(100% - var(--scroll-fade-e, 0px)),
+      transparent 100%
+    );
+  }
+  -webkit-mask-image: var(--scroll-fade-mask, var(--scroll-fade-inline));
+  mask-image: var(--scroll-fade-mask, var(--scroll-fade-inline));
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+
+  @supports (animation-timeline: scroll()) {
+    animation:
+      scroll-fade-reveal-s 1ms ease-in-out,
+      scroll-fade-reveal-e 1ms ease-in-out;
+    animation-timeline: scroll(self inline), scroll(self inline);
+    animation-range:
+      0 var(--scroll-fade-reveal, calc(var(--spacing) * 24)),
+      calc(100% - var(--scroll-fade-reveal, calc(var(--spacing) * 24))) 100%;
+    animation-fill-mode: both;
+  }
+
+  @supports not (animation-timeline: scroll()) {
+    --scroll-fade-s: var(--_scroll-fade-size-s);
+    --scroll-fade-e: var(--_scroll-fade-size-e);
+  }
+}
+
+@utility scroll-fade-t {
+  --_scroll-fade-size-t: var(
+    --scroll-fade-t-size,
+    var(--scroll-fade-size, min(12%, calc(var(--spacing) * 10)))
+  );
+  --scroll-fade-mask: linear-gradient(
+    to bottom,
+    transparent 0,
+    var(--foreground) var(--scroll-fade-t, 0px),
+    var(--foreground) 100%
+  );
+  -webkit-mask-image: var(--scroll-fade-mask);
+  mask-image: var(--scroll-fade-mask);
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+
+  @supports (animation-timeline: scroll()) {
+    animation: scroll-fade-reveal-t 1ms ease-in-out;
+    animation-timeline: scroll(self y);
+    animation-range: 0 var(--scroll-fade-reveal, calc(var(--spacing) * 24));
+    animation-fill-mode: both;
+  }
+
+  @supports not (animation-timeline: scroll()) {
+    --scroll-fade-t: var(--_scroll-fade-size-t);
+  }
+}
+
+@utility scroll-fade-b {
+  --_scroll-fade-size-b: var(
+    --scroll-fade-b-size,
+    var(--scroll-fade-size, min(12%, calc(var(--spacing) * 10)))
+  );
+  --scroll-fade-mask: linear-gradient(
+    to bottom,
+    var(--foreground) 0,
+    var(--foreground) calc(100% - var(--scroll-fade-b, 0px)),
+    transparent 100%
+  );
+  -webkit-mask-image: var(--scroll-fade-mask);
+  mask-image: var(--scroll-fade-mask);
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+
+  @supports (animation-timeline: scroll()) {
+    animation: scroll-fade-reveal-b 1ms ease-in-out;
+    animation-timeline: scroll(self y);
+    animation-range: calc(100% - var(--scroll-fade-reveal, calc(var(--spacing) * 24))) 100%;
+    animation-fill-mode: both;
+  }
+
+  @supports not (animation-timeline: scroll()) {
+    --scroll-fade-b: var(--_scroll-fade-size-b);
+  }
+}
+
+@utility scroll-fade-l {
+  --_scroll-fade-size-s: var(
+    --scroll-fade-s-size,
+    var(--scroll-fade-size, min(12%, calc(var(--spacing) * 10)))
+  );
+  --scroll-fade-mask: linear-gradient(
+    to right,
+    transparent 0,
+    var(--foreground) var(--scroll-fade-s, 0px),
+    var(--foreground) 100%
+  );
+  -webkit-mask-image: var(--scroll-fade-mask);
+  mask-image: var(--scroll-fade-mask);
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+
+  @supports (animation-timeline: scroll()) {
+    animation: scroll-fade-reveal-s 1ms ease-in-out;
+    animation-timeline: scroll(self x);
+    animation-range: 0 var(--scroll-fade-reveal, calc(var(--spacing) * 24));
+    animation-fill-mode: both;
+  }
+
+  @supports not (animation-timeline: scroll()) {
+    --scroll-fade-s: var(--_scroll-fade-size-s);
+  }
+}
+
+@utility scroll-fade-r {
+  --_scroll-fade-size-e: var(
+    --scroll-fade-e-size,
+    var(--scroll-fade-size, min(12%, calc(var(--spacing) * 10)))
+  );
+  --scroll-fade-mask: linear-gradient(
+    to right,
+    var(--foreground) 0,
+    var(--foreground) calc(100% - var(--scroll-fade-e, 0px)),
+    transparent 100%
+  );
+  -webkit-mask-image: var(--scroll-fade-mask);
+  mask-image: var(--scroll-fade-mask);
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+
+  @supports (animation-timeline: scroll()) {
+    animation: scroll-fade-reveal-e 1ms ease-in-out;
+    animation-timeline: scroll(self x);
+    animation-range: calc(100% - var(--scroll-fade-reveal, calc(var(--spacing) * 24))) 100%;
+    animation-fill-mode: both;
+  }
+
+  @supports not (animation-timeline: scroll()) {
+    --scroll-fade-e: var(--_scroll-fade-size-e);
+  }
+}
+
+@utility scroll-fade-s {
+  --_scroll-fade-size-s: var(
+    --scroll-fade-s-size,
+    var(--scroll-fade-size, min(12%, calc(var(--spacing) * 10)))
+  );
+  --scroll-fade-mask: linear-gradient(
+    to right,
+    transparent 0,
+    var(--foreground) var(--scroll-fade-s, 0px),
+    var(--foreground) 100%
+  );
+  &:where([dir='rtl'], [dir='rtl'] *) {
+    --scroll-fade-mask: linear-gradient(
+      to left,
+      transparent 0,
+      var(--foreground) var(--scroll-fade-s, 0px),
+      var(--foreground) 100%
+    );
+  }
+  -webkit-mask-image: var(--scroll-fade-mask);
+  mask-image: var(--scroll-fade-mask);
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+
+  @supports (animation-timeline: scroll()) {
+    animation: scroll-fade-reveal-s 1ms ease-in-out;
+    animation-timeline: scroll(self inline);
+    animation-range: 0 var(--scroll-fade-reveal, calc(var(--spacing) * 24));
+    animation-fill-mode: both;
+  }
+
+  @supports not (animation-timeline: scroll()) {
+    --scroll-fade-s: var(--_scroll-fade-size-s);
+  }
+}
+
+@utility scroll-fade-e {
+  --_scroll-fade-size-e: var(
+    --scroll-fade-e-size,
+    var(--scroll-fade-size, min(12%, calc(var(--spacing) * 10)))
+  );
+  --scroll-fade-mask: linear-gradient(
+    to right,
+    var(--foreground) 0,
+    var(--foreground) calc(100% - var(--scroll-fade-e, 0px)),
+    transparent 100%
+  );
+  &:where([dir='rtl'], [dir='rtl'] *) {
+    --scroll-fade-mask: linear-gradient(
+      to left,
+      var(--foreground) 0,
+      var(--foreground) calc(100% - var(--scroll-fade-e, 0px)),
+      transparent 100%
+    );
+  }
+  -webkit-mask-image: var(--scroll-fade-mask);
+  mask-image: var(--scroll-fade-mask);
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+
+  @supports (animation-timeline: scroll()) {
+    animation: scroll-fade-reveal-e 1ms ease-in-out;
+    animation-timeline: scroll(self inline);
+    animation-range: calc(100% - var(--scroll-fade-reveal, calc(var(--spacing) * 24))) 100%;
+    animation-fill-mode: both;
+  }
+
+  @supports not (animation-timeline: scroll()) {
+    --scroll-fade-e: var(--_scroll-fade-size-e);
+  }
+}
+
+@utility scroll-fade-* {
+  --scroll-fade-size: calc(var(--spacing) * --value(integer));
+  --scroll-fade-size: --value([length], [percentage]);
+}
+
+@utility scroll-fade-t-* {
+  --scroll-fade-t-size: calc(var(--spacing) * --value(integer));
+  --scroll-fade-t-size: --value([length], [percentage]);
+}
+
+@utility scroll-fade-b-* {
+  --scroll-fade-b-size: calc(var(--spacing) * --value(integer));
+  --scroll-fade-b-size: --value([length], [percentage]);
+}
+
+@utility scroll-fade-s-* {
+  --scroll-fade-s-size: calc(var(--spacing) * --value(integer));
+  --scroll-fade-s-size: --value([length], [percentage]);
+}
+
+@utility scroll-fade-e-* {
+  --scroll-fade-e-size: calc(var(--spacing) * --value(integer));
+  --scroll-fade-e-size: --value([length], [percentage]);
+}
+
+@utility scroll-fade-none {
+  --scroll-fade-mask: none;
+}
+
+/* shimmer */
+@property --shimmer-angle {
+  syntax: '<angle>';
+  inherits: true;
+  initial-value: 20deg;
+}
+@property --shimmer-image {
+  syntax: '*';
+  inherits: false;
+}
+@property --shimmer-text-fill {
+  syntax: '*';
+  inherits: false;
+}
+
+@theme inline {
+  @keyframes tw-shimmer {
+    from {
+      background-position: 100% 0;
+    }
+    to {
+      background-position: 0 0;
+    }
+  }
+}
+
+@utility shimmer {
+  --_spread: var(--shimmer-spread, calc(3ch + 40px));
+  --_base: currentColor;
+  --_highlight: var(--shimmer-color, oklch(from currentColor l c h / calc(alpha* 0.2)));
+
+  background-image: var(
+    --shimmer-image,
+    linear-gradient(
+      calc(90deg + var(--shimmer-angle)),
+      var(--_base) calc(50% - var(--_spread)),
+      color-mix(in oklch, var(--_highlight), var(--_base) 50%) calc(50% - var(--_spread) * 0.5),
+      var(--_highlight) 50%,
+      color-mix(in oklch, var(--_highlight), var(--_base) 50%) calc(50% + var(--_spread) * 0.5),
+      var(--_base) calc(50% + var(--_spread))
+    )
+  );
+  background-repeat: no-repeat;
+  background-size: calc(200% + var(--_spread) * 2) 100%;
+  background-position: 0 0;
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: var(--shimmer-text-fill, transparent);
+  animation: tw-shimmer var(--shimmer-duration, 2s) linear infinite;
+
+  @variant dark {
+    --_highlight: var(
+      --shimmer-color,
+      oklch(from currentColor max(0.8, calc(l + 0.4)) c h / calc(alpha + 0.4))
+    );
+  }
+
+  &:where([dir='rtl'], [dir='rtl'] *) {
+    animation-direction: reverse;
+  }
+}
+
+@utility shimmer-once {
+  animation-iteration-count: 1;
+}
+
+@utility shimmer-reverse {
+  animation-direction: reverse;
+}
+
+@utility shimmer-none {
+  --shimmer-image: none;
+  --shimmer-text-fill: currentColor;
+}
+
+@utility shimmer-color-* {
+  --shimmer-color: --value(--color, [color]);
+  --shimmer-color: color-mix(
+    in oklch,
+    --value(--color, [color]) calc(--modifier(integer) * 1%),
+    transparent
+  );
+}
+
+@utility shimmer-duration-* {
+  --shimmer-duration: calc(--value(integer) * 1ms);
+}
+
+@utility shimmer-spread-* {
+  --shimmer-spread: calc(var(--spacing) * --value(integer));
+  --shimmer-spread: --value([length], [percentage]);
+}
+
+@utility shimmer-angle-* {
+  --shimmer-angle: calc(--value(integer) * 1deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shimmer {
+    animation: none;
+    background-image: none;
+    -webkit-text-fill-color: currentColor;
+  }
+}
+
+/* ============================================================
+   Conversation state ripple dot (`ConversationStateIndicator`) — CSS-only "still in flight"
+   affordance for the Conversations list's Status column: a small solid dot, with a `::after`
+   pseudo-element that scales up + fades out on loop for live-ish states
+   (RUNNING/WAITING_ON_TOOL/DELEGATING) only. Terminal/unrecognized states render just the plain
+   dot (no `--live` modifier class), never a ripple — see `conversation-state.ts`'s header comment
+   for why an unrecognized state defaults to static rather than live.
+   ============================================================ */
+.conversation-state-dot {
+  position: relative;
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  background: currentColor;
+}
+
+.conversation-state-dot--live::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: currentColor;
+  animation: conversation-state-ripple 1.6s ease-out infinite;
+}
+
+@keyframes conversation-state-ripple {
+  from {
+    transform: scale(1);
+    opacity: 0.6;
+  }
+  to {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+}
+
+/* Same discipline as `.shimmer`'s own reduced-motion block above: the dot stays solid-colored
+   either way (still a valid, meaningful static indicator), only the looping pulse is removed. */
+@media (prefers-reduced-motion: reduce) {
+  .conversation-state-dot--live::after {
+    animation: none;
+    opacity: 0;
+  }
+}
+
+/* `@/components/icons` glyphs (Lucide): the stroke weight token on every glyph (screen px — the
+   paths are non-scaling-stroke), and the default size for glyphs rendered without a `size` prop.
+   In `components` so any Tailwind `size-*` / `stroke-*` utility (or a parent's `[&_svg]:size-4`)
+   still wins; an explicit `strokeWidth` prop is an inline style and wins too. */
+@layer components {
+  .ap-glyph {
+    stroke-width: var(--icon-stroke);
+  }
+  .ap-icon {
+    width: var(--icon-size);
+    height: var(--icon-size);
+  }
+}
+
+/* antd Modal close button — the design's dialogs: the 20px `close` glyph in --ink-4, top-aligned with the
+   title row (header padding 22px 24px), 24px from the right edge. */
+.ant-modal .ant-modal-close {
+  top: 22px;
+  inset-inline-end: 24px;
+  width: var(--icon-size-lg);
+  height: var(--icon-size-lg);
+  color: var(--ink-4);
+}
+.ant-modal .ant-modal-close:hover {
+  color: var(--foreground);
+  background: transparent;
+}
+
+/* Responsive dialogs/drawers (all widths are set inline by callers, e.g. `width={640}`): never wider
+   than the viewport minus a 16px gutter each side; on phones the modal sits near the top so tall
+   forms scroll inside antd's own scrolling wrap instead of starting 100px down. */
+.ant-modal {
+  max-width: calc(100vw - 32px);
+}
+@media (width < 40rem) {
+  .ant-modal {
+    top: 16px;
+    padding-bottom: 16px;
+  }
+}
+.ant-drawer .ant-drawer-content-wrapper {
+  max-width: 100vw;
+}

@@ -1,0 +1,83 @@
+# Java / Gradle
+.gradle/
+**/build/
+!**/src/**/build/
+!gradle/wrapper/gradle-wrapper.jar
+*.class
+
+# Node / frontend
+node_modules/
+frontend-next/.next/
+frontend-next/.next-*/
+frontend-next/out/
+*.tsbuildinfo
+*.log
+npm-debug.log*
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# OS cruft
+.DS_Store
+._*
+.AppleDouble
+.Spotlight-V100
+.Trashes
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+*~
+*.swp
+*.swo
+
+# Env / secrets
+.env
+.env.*
+!.env.example
+# Optional global OTLP exporter config (may hold vendor API keys), see infra/.env.example.
+infra/observability.env
+*.local
+# Optional GitHub App private key and any other mounted secrets; only the placeholder ships.
+infra/secrets/*
+!infra/secrets/.gitkeep
+*.pem
+*.key
+
+# Docker
+*.pid
+
+# Host-run backend's local KbUploadStorageService data dir (dev-run.sh default; the containerized
+# backend uses the kb-uploads-data named Docker volume instead — see infra/docker-compose.yml).
+# Gradle's bootRun working directory is the platform-bootstrap module dir, not backend/ itself, so
+# the relative ./data/kb-uploads default actually lands at backend/platform-bootstrap/data/ — cover
+# both that and a plain backend/data/ (e.g. if ever run from the backend/ root instead).
+backend/data/
+backend/platform-bootstrap/data/
+
+# Claude Code / agent session state and locally installed agent skills (not project content)
+.claude/
+.claude/worktrees/
+.claude/settings.local.json
+.agents/
+skills-lock.json
+.playwright-mcp/
+playwright-report/
+test-results/
+*.har
+
+# Backup / merge leftovers
+*.orig
+*.rej
+*.bak
+
+# Local-only working material, never committed
+design-brief/
+app-tour/
+scratch/
+coverage/
+
+# Python bytecode
+__pycache__/
+*.pyc

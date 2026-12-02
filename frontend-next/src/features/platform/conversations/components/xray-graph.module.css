@@ -1,0 +1,187 @@
+/* X-ray graph canvas (React Flow, see xray-graph.tsx): a white canvas with an 18px dot
+   grid (rendered by React Flow's <Background>), a User chip joined by a solid ink line to the main
+   agent card, and the agent's tools / subagents / knowledge bases fanned out to the right on dashed
+   connectors — leaves the playback hasn't reached yet dashed + muted, the agent card turning red on
+   a failed root turn. This file only owns node/edge styling and the canvas surface; layout is
+   dagre's job. Every value is a theme token (styles/theme.css), so dark mode follows automatically. */
+
+.canvas {
+  overflow: hidden;
+  background: var(--card);
+}
+
+.canvas :global(.react-flow__attribution) {
+  background: transparent;
+  color: var(--ink-5);
+}
+
+.canvas :global(.react-flow__panel.react-flow__controls) {
+  margin: 16px;
+  box-shadow: none;
+  border: var(--border-width) solid var(--border);
+  border-radius: var(--radius-input);
+  background: var(--card);
+  overflow: hidden;
+}
+
+.canvas :global(.react-flow__controls-button) {
+  width: 30px;
+  height: 30px;
+  padding: 6px;
+  background: var(--card);
+  border-bottom: var(--border-width) solid var(--surface-sunken);
+  color: var(--ink-2);
+  fill: currentColor;
+}
+
+.canvas :global(.react-flow__controls-button:last-child) {
+  border-bottom: none;
+}
+
+.canvas :global(.react-flow__controls-button:hover) {
+  background: var(--hover-wash);
+}
+
+.canvas :global(.react-flow__controls-button svg) {
+  max-width: 14px;
+  max-height: 14px;
+}
+
+/* -- Node cards -- */
+
+.userNode {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 100%;
+  padding: 0 14px;
+  border: var(--border-width) solid var(--border-strong);
+  border-radius: var(--radius-input);
+  background: var(--surface-subtle);
+  color: var(--foreground);
+  font-size: var(--font-size-body);
+  white-space: nowrap;
+}
+
+.userNode svg {
+  color: var(--ink-4);
+  flex-shrink: 0;
+}
+
+.hubNode {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  height: 100%;
+  padding: 0 16px;
+  border-radius: var(--radius-card);
+  background: var(--card);
+  border: calc(var(--border-width) * 2) solid var(--border-strong);
+  color: var(--foreground);
+  white-space: nowrap;
+  transition:
+    box-shadow var(--duration-base) var(--ease-standard),
+    border-color var(--duration-base) var(--ease-standard);
+}
+
+.hubHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--font-size-title);
+  font-weight: var(--font-weight-medium);
+}
+
+.hubIcon {
+  color: var(--brand);
+  flex-shrink: 0;
+}
+
+.hubSub {
+  font-size: var(--font-size-xs);
+  color: var(--ink-4);
+}
+
+.hubNode.active {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 6px var(--primary-soft);
+}
+
+.hubNode.failed {
+  border-color: var(--destructive);
+  box-shadow: 0 0 0 6px var(--danger-soft);
+}
+
+.hubNode.failed .hubIcon,
+.hubNode.failed .hubSub {
+  color: var(--destructive);
+}
+
+.leafNode {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  width: 100%;
+  height: 100%;
+  padding: 0 14px;
+  border-radius: var(--radius-tile);
+  background: var(--card);
+  border: var(--border-width) solid var(--border-strong);
+  transition:
+    box-shadow var(--duration-base) var(--ease-standard),
+    transform var(--duration-base) var(--ease-standard),
+    opacity var(--duration-base) var(--ease-standard);
+}
+
+.leafNode.unreached {
+  border-style: dashed;
+  border-color: var(--ink-6);
+  background: var(--surface-subtle);
+  opacity: 0.75;
+}
+
+.leafNode.active {
+  border-color: var(--node-color, var(--primary));
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--node-color, var(--primary)) 22%, transparent);
+  transform: translateY(-1px);
+  opacity: 1;
+}
+
+.leafLabel {
+  font-size: var(--font-size-body);
+  color: var(--foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.leafLabel.mono {
+  font-family: var(--font-family-mono);
+}
+
+.leafLabel.sans {
+  font-weight: var(--font-weight-medium);
+}
+
+.leafSublabel {
+  font-size: var(--font-size-label);
+  color: var(--ink-4);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.handle {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .leafNode.active {
+    transform: none;
+  }
+}

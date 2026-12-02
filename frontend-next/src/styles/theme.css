@@ -1,0 +1,570 @@
+/*
+ * ─────────────────────────────────────────────────────────────────────────────────────────────
+ *  THE THEME — the single source of truth for every visual value in the app. Change it HERE.
+ * ─────────────────────────────────────────────────────────────────────────────────────────────
+ *
+ *  :root          raw tokens (shadcn names where they exist + the design's extra tokens)
+ *  .dark          overrides the same variables, nothing else
+ *  @theme inline  maps the tokens onto Tailwind utilities
+ *
+ *  Consumers: Tailwind utilities (via @theme), shadcn/ui components (they read --background,
+ *  --primary, --radius, … directly), and antd/LobeHub — `components/layout/lobe-antd-provider.tsx`
+ *  builds the antd theme at runtime from these variables (getComputedStyle), so there is no
+ *  second copy of any value. Fonts come from next/font (`--font-jakarta`, `--font-jetbrains`,
+ *  set on <html> by components/themes/font.config.ts).
+ *
+ *  Source: the "Agent Platform Redesign" design canvas. Dark values are derived from the light
+ *  ramp (the canvas ships light only).
+ */
+
+:root {
+  /* ── surfaces ── */
+  --background: #f6f7f9; /* page */
+  --card: #ffffff;
+  --card-foreground: #0e1a2b;
+  --popover: #ffffff;
+  --popover-foreground: #0e1a2b;
+  --surface-subtle: #fafbfc; /* table heads, input wells */
+  --surface-sunken: #f1f3f6; /* segmented tracks, neutral chips */
+  --topbar: #f6f7f9;
+  --hover-wash: rgba(14, 26, 43, 0.04);
+  --scrim: rgba(14, 26, 43, 0.45);
+
+  /* ── text (ink scale, strongest → faintest) ── */
+  --foreground: #0e1a2b;
+  --ink-2: #4d5766;
+  --ink-3: #5a6473;
+  --ink-4: #76808f;
+  --ink-5: #8792a2;
+  --ink-6: #b9c2ce;
+  --muted: #f1f3f6;
+  --muted-foreground: #5a6473;
+
+  /* ── lines ── */
+  --border: #e2e6ec;
+  --border-strong: #d5dbe3;
+  --input: #d5dbe3;
+  --ring: #1d5fd6;
+  --focus-ring: #d6e4fb;
+
+  /* ── primary (blue) ── */
+  --primary: #1d5fd6;
+  --primary-foreground: #ffffff;
+  --primary-hover: #1747a6;
+  --primary-active: #143d8f;
+  --primary-soft: #e7effd;
+  --primary-softer: #f5f8fe;
+  --primary-text: #1d4fb0;
+  --primary-border: #c9daf8;
+  --secondary: #f1f3f6;
+  --secondary-foreground: #0e1a2b;
+  --accent: #e7effd;
+  --accent-foreground: #1d4fb0;
+
+  /* ── brand accent (orange) ── */
+  --brand: #e8590c;
+  --brand-bright: #ff9a5c;
+  --brand-soft: #fff1e8;
+  --brand-text: #c2410c;
+  --brand-border: #ffd6bf;
+  --brand-tile: #ffe8d9; /* project initials tile */
+  --brand-tile-foreground: #b4410a;
+  --avatar: #cfe0fa; /* user initials avatar */
+  --avatar-foreground: #1d4fb0;
+
+  /* ── status ── */
+  --success: #3f7a4e;
+  --success-text: #2f5f3c;
+  --success-soft: #e8f0e6;
+  --success-border: #c9dcc4;
+  --warning: #a26a12;
+  --warning-text: #8a5a0e;
+  --warning-soft: #fbf4e4;
+  --warning-border: #ebd9ae;
+  --destructive: #b3372b;
+  --destructive-foreground: #ffffff;
+  --danger-text: #8e2b21;
+  --danger-soft: #f9ecea;
+  --danger-border: #f0d2cc;
+
+  /* ── inverse (dark ink surface: branch pill, production card, sticky bars) ── */
+  --inverse: #0e1a2b;
+  --inverse-foreground: #eef1f5;
+  --inverse-muted: #a9b4c4;
+  --inverse-border: #223047;
+  --inverse-line: #3b4554; /* sign-in branch illustration */
+  --tooltip: #0e1a2b;
+  --inverse-danger: #f2a69c; /* danger text on inverse/dark panels */
+  --code-background: #0e1a2b; /* dark code panels */
+  --code-foreground: #cbd3de;
+  --code-method: #7fd18b; /* code pane: HTTP method */
+  --code-key: #8db4f5; /* code pane: JSON keys */
+  --editor-foreground: #1e2836; /* instructions editor text */
+  --connector: #c9d1dc; /* 'uses' connector lines (agents flow) */
+  --segmented-track: #eef1f5;
+
+  /* ── sidebar ── */
+  --sidebar: #eef1f5;
+  --sidebar-foreground: #4d5766;
+  --sidebar-primary: #e8590c;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #ffffff;
+  --sidebar-accent-foreground: #0e1a2b;
+  --sidebar-border: #e2e6ec;
+  --sidebar-ring: #1d5fd6;
+
+  /* ── charts ── */
+  --chart-1: #1d5fd6;
+  --chart-2: #e8590c;
+  --chart-3: #3f7a4e;
+  --chart-4: #a26a12;
+  --chart-5: #b3372b;
+
+  /* ── elevation ── */
+  --elevation-xs: 0 1px 2px rgba(14, 26, 43, 0.06);
+  --elevation-sm: 0 1px 2px rgba(14, 26, 43, 0.08);
+  --elevation-md: 0 4px 16px rgba(14, 26, 43, 0.06);
+  --elevation-lg: 0 12px 32px rgba(14, 26, 43, 0.16);
+  --elevation-pop: 0 1px 2px rgba(14, 26, 43, 0.06), 0 16px 48px rgba(14, 26, 43, 0.1);
+  --elevation-modal: 0 24px 64px rgba(14, 26, 43, 0.18);
+  --elevation-nav-active: 0 0 0 1px #e2e6ec, 0 1px 2px rgba(14, 26, 43, 0.05);
+  --elevation-focus: 0 0 0 var(--border-width-focus) var(--focus-ring); /* focused inputs: primary border + 3px halo */
+
+  /* ── typography ── */
+  --font-family-sans: var(--font-jakarta), 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
+  --font-family-mono: var(--font-jetbrains), 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-size-3xs: 10px; /* tiny count badges */
+  --font-size-micro: 8px; /* initials in 18px avatars / provider tiles */
+  --font-size-2xs: 10.5px;
+  --font-size-caption: 11px;
+  --font-size-label: 11.5px;
+  --font-size-xs: 12px;
+  --font-size-meta: 12.5px;
+  --font-size-body: 13px; /* base UI size */
+  --font-size-body-lg: 13.5px;
+  --font-size-sm: 14px;
+  --font-size-title: 15px; /* card titles */
+  --font-size-base: 16px;
+  --font-size-h4: 17px; /* dialog titles */
+  --font-size-lg: 18px;
+  --font-size-mark: 19px; /* sign-in logo mark */
+  --font-size-xl: 20px;
+  --font-size-stat: 22px;
+  --font-size-2xl: 24px;
+  --font-size-h3: 26px;
+  --font-size-h2: 28px;
+  --font-size-3xl: 30px;
+  --font-size-display-sm: 32px; /* project overview title */
+  --font-size-display: 34px; /* page titles */
+  --font-size-4xl: 36px;
+  --font-size-h1: 38px; /* sign-in title */
+  --font-size-display-lg: 40px; /* onboarding title */
+  --font-size-hero: 68px; /* sign-in headline */
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+  --line-height-ui: normal; /* default for UI text — the design never sets line-height */
+  --line-height-none: 1;
+  --line-height-display: 1.02;
+  --line-height-heading: 1.1; /* onboarding title */
+  --line-height-tight: 1.15;
+  --line-height-snug: 1.35;
+  --line-height-normal: 1.5;
+  --line-height-relaxed: 1.6;
+  --line-height-editor: 1.75; /* instructions editor */
+  --line-height-prose: 1.55; /* diff rows, run logs */
+  --line-height-loose: 1.7; /* transcripts, code panes */
+  --line-height-code: 1.8; /* multi-line code / URL lists */
+  --line-height-diff: 1.9; /* diff gutters */
+  --letter-spacing-tighter: -0.03em;
+  --letter-spacing-tight: -0.02em;
+  --letter-spacing-snug: -0.01em;
+  --letter-spacing-normal: 0em;
+  --letter-spacing-wide: 0.04em;
+  --letter-spacing-eyebrow: 0.06em; /* uppercase section labels / table heads */
+  --letter-spacing-wider: 0.08em;
+  --letter-spacing-secret: 3px; /* masked password dots */
+
+  /* ── radii (scale derived from --radius in @theme below) ── */
+  --radius: 12px; /* cards */
+
+  /* ── borders ── */
+  --border-width: 1px;
+  --border-width-thick: 1.5px;
+  --border-width-focus: 3px;
+
+  /* ── icons (Lucide, see components/icons) — the design uses 13–28px; pass exact px via `size`,
+     these are the defaults / common named sizes ── */
+  --icon-size: 18px; /* default (nav, buttons) */
+  --icon-size-xs: 14px;
+  --icon-size-sm: 16px;
+  --icon-size-md: 17px; /* search, branch glyph */
+  --icon-size-lg: 20px; /* topbar, dialog close */
+  --icon-size-xl: 22px;
+  /* Lucide stroke width in SCREEN px at every icon size (paths are `vector-effect:
+     non-scaling-stroke`), so 14px and 28px glyphs share one visual weight. */
+  --icon-stroke: 1.5;
+
+  /* ── layout ── */
+  --sidebar-width: 232px;
+  --sidebar-width-collapsed: 60px; /* icon rail (md … xl, or when the user collapses it) */
+  --sidebar-width-drawer: 280px; /* mobile overlay drawer (< md) */
+  --topbar-height: 52px;
+  --content-px: 32px;
+  --content-pt: 28px;
+  --content-pb: 32px;
+  --control-height-sm: 28px;
+  --control-height: 34px;
+  --control-height-lg: 40px;
+  --control-px: 14px; /* button horizontal padding */
+
+  /* ── motion ── */
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+  --duration-slow: 320ms;
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ease-out: cubic-bezier(0, 0, 0.2, 1);
+}
+
+.dark {
+  --background: #0b111c;
+  --card: #111926;
+  --card-foreground: #e7ecf3;
+  --popover: #151e2d;
+  --popover-foreground: #e7ecf3;
+  --surface-subtle: #131c2a;
+  --surface-sunken: #0f1724;
+  --topbar: #0b111c;
+  --hover-wash: rgba(255, 255, 255, 0.04);
+  --scrim: rgba(0, 0, 0, 0.6);
+
+  --foreground: #e7ecf3;
+  --ink-2: #c0c9d6;
+  --ink-3: #a7b1c0;
+  --ink-4: #8b96a8;
+  --ink-5: #737f92;
+  --ink-6: #4a5568;
+  --muted: #172030;
+  --muted-foreground: #a7b1c0;
+
+  --border: #222d3e;
+  --border-strong: #2c394d;
+  --input: #2c394d;
+  --ring: #3d7cf0;
+  --focus-ring: rgba(61, 124, 240, 0.35);
+
+  --primary: #3d7cf0;
+  --primary-foreground: #ffffff;
+  --primary-hover: #5c93f3;
+  --primary-active: #2f68d4;
+  --primary-soft: rgba(61, 124, 240, 0.16);
+  --primary-softer: rgba(61, 124, 240, 0.08);
+  --primary-text: #8db4f5;
+  --primary-border: rgba(61, 124, 240, 0.4);
+  --secondary: #172030;
+  --secondary-foreground: #e7ecf3;
+  --accent: rgba(61, 124, 240, 0.16);
+  --accent-foreground: #8db4f5;
+
+  --brand: #ff7a33;
+  --brand-bright: #ff9a5c;
+  --brand-soft: rgba(232, 89, 12, 0.16);
+  --brand-text: #ffa36e;
+  --brand-border: rgba(232, 89, 12, 0.4);
+  --brand-tile: rgba(232, 89, 12, 0.22);
+  --brand-tile-foreground: #ffa36e;
+  --avatar: rgba(61, 124, 240, 0.24);
+  --avatar-foreground: #8db4f5;
+
+  --success: #6fbf84;
+  --success-text: #8fd3a1;
+  --success-soft: rgba(63, 122, 78, 0.24);
+  --success-border: rgba(111, 191, 132, 0.35);
+  --warning: #e0a84a;
+  --warning-text: #ebc27a;
+  --warning-soft: rgba(162, 106, 18, 0.24);
+  --warning-border: rgba(224, 168, 74, 0.35);
+  --destructive: #e5675a;
+  --destructive-foreground: #ffffff;
+  --danger-text: #f19488;
+  --danger-soft: rgba(179, 55, 43, 0.22);
+  --danger-border: rgba(229, 103, 90, 0.38);
+
+  --inverse: #1b2840;
+  --inverse-foreground: #eef1f5;
+  --inverse-muted: #a9b4c4;
+  --inverse-border: #2c3c5a;
+  --inverse-line: #3b4554;
+  --tooltip: #223047;
+  --inverse-danger: #f2a69c;
+  --code-background: #0a101a;
+  --code-foreground: #cbd3de;
+  --code-method: #7fd18b;
+  --code-key: #8db4f5;
+  --editor-foreground: #dbe2ec;
+  --connector: #33415a;
+  --segmented-track: #0f1724;
+
+  --sidebar: #0e1522;
+  --sidebar-foreground: #c0c9d6;
+  --sidebar-primary: #ff7a33;
+  --sidebar-primary-foreground: #0b111c;
+  --sidebar-accent: #172132;
+  --sidebar-accent-foreground: #e7ecf3;
+  --sidebar-border: #1d2738;
+  --sidebar-ring: #3d7cf0;
+
+  --chart-1: #5b93f5;
+  --chart-2: #ff8a4c;
+  --chart-3: #6fbf84;
+  --chart-4: #e0a84a;
+  --chart-5: #e5675a;
+
+  --elevation-xs: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --elevation-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --elevation-md: 0 4px 16px rgba(0, 0, 0, 0.35);
+  --elevation-lg: 0 12px 32px rgba(0, 0, 0, 0.45);
+  --elevation-pop: 0 1px 2px rgba(0, 0, 0, 0.3), 0 16px 48px rgba(0, 0, 0, 0.45);
+  --elevation-modal: 0 24px 64px rgba(0, 0, 0, 0.55);
+  --elevation-nav-active: 0 0 0 1px #222d3e, 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+
+@theme inline {
+  /* colors — shadcn */
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
+  /* colors — design extras */
+  --color-ink: var(--foreground);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-ink-4: var(--ink-4);
+  --color-ink-5: var(--ink-5);
+  --color-ink-6: var(--ink-6);
+  --color-surface: var(--card);
+  --color-surface-elevated: var(--popover);
+  --color-surface-subtle: var(--surface-subtle);
+  --color-surface-sunken: var(--surface-sunken);
+  --color-topbar: var(--topbar);
+  --color-hover-wash: var(--hover-wash);
+  --color-scrim: var(--scrim);
+  --color-border-strong: var(--border-strong);
+  --color-focus-ring: var(--focus-ring);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-active: var(--primary-active);
+  --color-primary-soft: var(--primary-soft);
+  --color-primary-softer: var(--primary-softer);
+  --color-primary-text: var(--primary-text);
+  --color-primary-border: var(--primary-border);
+  --color-brand: var(--brand);
+  --color-brand-bright: var(--brand-bright);
+  --color-brand-soft: var(--brand-soft);
+  --color-brand-text: var(--brand-text);
+  --color-brand-border: var(--brand-border);
+  --color-brand-tile: var(--brand-tile);
+  --color-brand-tile-foreground: var(--brand-tile-foreground);
+  --color-avatar: var(--avatar);
+  --color-avatar-foreground: var(--avatar-foreground);
+  --color-success: var(--success);
+  --color-success-text: var(--success-text);
+  --color-success-soft: var(--success-soft);
+  --color-success-border: var(--success-border);
+  --color-warning: var(--warning);
+  --color-warning-text: var(--warning-text);
+  --color-warning-soft: var(--warning-soft);
+  --color-warning-border: var(--warning-border);
+  --color-danger: var(--destructive);
+  --color-danger-fg: var(--destructive-foreground);
+  --color-danger-text: var(--danger-text);
+  --color-danger-soft: var(--danger-soft);
+  --color-danger-border: var(--danger-border);
+  --color-info: var(--primary);
+  --color-info-soft: var(--primary-softer);
+  --color-inverse: var(--inverse);
+  --color-inverse-foreground: var(--inverse-foreground);
+  --color-inverse-muted: var(--inverse-muted);
+  --color-inverse-border: var(--inverse-border);
+  --color-inverse-line: var(--inverse-line);
+  --color-tooltip: var(--tooltip);
+  --color-inverse-danger: var(--inverse-danger);
+  --color-code: var(--code-background);
+  --color-code-foreground: var(--code-foreground);
+  --color-code-method: var(--code-method);
+  --color-code-key: var(--code-key);
+  --color-editor-foreground: var(--editor-foreground);
+  --color-connector: var(--connector);
+  --color-segmented-track: var(--segmented-track);
+
+  /* typography */
+  --font-sans: var(--font-family-sans);
+  --font-mono: var(--font-family-mono);
+  --text-3xs: var(--font-size-3xs);
+  --text-micro: var(--font-size-micro);
+  --text-2xs: var(--font-size-2xs);
+  --text-caption: var(--font-size-caption);
+  --text-label: var(--font-size-label);
+  --text-xs: var(--font-size-xs);
+  --text-meta: var(--font-size-meta);
+  --text-body: var(--font-size-body);
+  --text-body-lg: var(--font-size-body-lg);
+  --text-sm: var(--font-size-sm);
+  --text-title: var(--font-size-title);
+  --text-base: var(--font-size-base);
+  --text-h4: var(--font-size-h4);
+  --text-lg: var(--font-size-lg);
+  --text-mark: var(--font-size-mark);
+  --text-xl: var(--font-size-xl);
+  --text-stat: var(--font-size-stat);
+  --text-2xl: var(--font-size-2xl);
+  --text-h3: var(--font-size-h3);
+  --text-h2: var(--font-size-h2);
+  --text-3xl: var(--font-size-3xl);
+  --text-display-sm: var(--font-size-display-sm);
+  --text-display: var(--font-size-display);
+  --text-4xl: var(--font-size-4xl);
+  --text-h1: var(--font-size-h1);
+  --text-display-lg: var(--font-size-display-lg);
+  --text-hero: var(--font-size-hero);
+  --text-3xs--line-height: var(--line-height-ui);
+  --text-micro--line-height: var(--line-height-ui);
+  --text-display-sm--line-height: var(--line-height-ui);
+  --text-2xs--line-height: var(--line-height-ui);
+  --text-h3--line-height: var(--line-height-ui);
+  --text-caption--line-height: var(--line-height-ui);
+  --text-label--line-height: var(--line-height-ui);
+  --text-xs--line-height: var(--line-height-ui);
+  --text-meta--line-height: var(--line-height-ui);
+  --text-body--line-height: var(--line-height-ui);
+  --text-body-lg--line-height: var(--line-height-ui);
+  --text-sm--line-height: var(--line-height-ui);
+  --text-title--line-height: var(--line-height-ui);
+  --text-base--line-height: var(--line-height-ui);
+  --text-h4--line-height: var(--line-height-ui);
+  --text-lg--line-height: var(--line-height-ui);
+  --text-xl--line-height: var(--line-height-ui);
+  --text-stat--line-height: var(--line-height-ui);
+  --text-2xl--line-height: var(--line-height-ui);
+  --text-h2--line-height: var(--line-height-ui);
+  --text-3xl--line-height: var(--line-height-ui);
+  --text-h1--line-height: var(--line-height-ui);
+  --text-mark--line-height: var(--line-height-ui);
+  --text-display-lg--line-height: var(--line-height-ui);
+  --text-display--line-height: var(--line-height-ui);
+  --text-4xl--line-height: var(--line-height-ui);
+  --text-hero--line-height: var(--line-height-ui);
+  --font-weight-normal: var(--font-weight-regular);
+  --font-weight-medium: var(--font-weight-medium);
+  --font-weight-semibold: var(--font-weight-semibold);
+  --font-weight-bold: var(--font-weight-bold);
+  --leading-none: var(--line-height-none);
+  --leading-display: var(--line-height-display);
+  --leading-heading: var(--line-height-heading);
+  --leading-tight: var(--line-height-tight);
+  --leading-snug: var(--line-height-snug);
+  --leading-normal: var(--line-height-normal);
+  --leading-relaxed: var(--line-height-relaxed);
+  --leading-prose: var(--line-height-prose);
+  --leading-loose: var(--line-height-loose);
+  --leading-code: var(--line-height-code);
+  --leading-diff: var(--line-height-diff);
+  --leading-editor: var(--line-height-editor);
+  --tracking-tighter: var(--letter-spacing-tighter);
+  --tracking-tight: var(--letter-spacing-tight);
+  --tracking-snug: var(--letter-spacing-snug);
+  --tracking-normal: var(--letter-spacing-normal);
+  --tracking-wide: var(--letter-spacing-wide);
+  --tracking-eyebrow: var(--letter-spacing-eyebrow);
+  --tracking-wider: var(--letter-spacing-wider);
+  --tracking-secret: var(--letter-spacing-secret);
+
+  /* elevation */
+  --shadow-xs: var(--elevation-xs);
+  --shadow-sm: var(--elevation-sm);
+  --shadow: var(--elevation-sm);
+  --shadow-md: var(--elevation-md);
+  --shadow-lg: var(--elevation-lg);
+  --shadow-pop: var(--elevation-pop);
+  --shadow-modal: var(--elevation-modal);
+  --shadow-xl: var(--elevation-modal);
+  --shadow-nav-active: var(--elevation-nav-active);
+
+  /* layout */
+  --spacing-sidebar: var(--sidebar-width);
+  --spacing-sidebar-collapsed: var(--sidebar-width-collapsed);
+  --spacing-sidebar-drawer: var(--sidebar-width-drawer);
+  --spacing-topbar: var(--topbar-height);
+  --spacing-content-x: var(--content-px);
+  --spacing-content-t: var(--content-pt);
+  --spacing-content-b: var(--content-pb);
+  --spacing-control-sm: var(--control-height-sm);
+  --spacing-control: var(--control-height);
+  --spacing-control-lg: var(--control-height-lg);
+
+  /* motion */
+  --ease-standard: var(--ease-standard);
+  --ease-out: var(--ease-out);
+  --default-transition-duration: var(--duration-fast);
+  --default-transition-timing-function: var(--ease-standard);
+}
+
+/* Radius scale — non-inline `@theme static` so every derived `--radius-*` variable is always
+   emitted on :root, used in a class or not (antd reads the semantic ones at runtime via
+   getComputedStyle — `lobe-antd-provider.tsx`). */
+@theme static {
+  /* one knob (--radius = card radius), the rest derived */
+  --radius-2xs: calc(var(--radius) - 10px); /* 2: progress bars, tiny marks */
+  --radius-xs: calc(var(--radius) - 8px); /* 4: chips, kbd */
+  --radius-sm: calc(var(--radius) - 6px); /* 6: small pills, nav items */
+  --radius-md: calc(var(--radius) - 4px); /* 8: buttons, inputs */
+  --radius-lg: calc(var(--radius) - 2px); /* 10: callouts, tiles */
+  --radius-xl: var(--radius); /* 12: cards */
+  --radius-2xl: calc(var(--radius) + 2px); /* 14: dialogs */
+
+  /* SEMANTIC radii (use these) — measured from every inline border-radius in the design markup,
+     all derived from the one knob `--radius` (12px). The generic xs…2xl scale above is kept only
+     for backward compatibility. */
+  --radius-mark: calc(var(--radius) - 9px); /* 3: progress / mark bars */
+  --radius-tag: calc(var(--radius) - 8px); /* 4: mono tags / chips, kbd */
+  --radius-badge: calc(var(--radius) - 7px); /* 5: small badges (20–22px tall) */
+  --radius-nav: calc(var(--radius) - 6px); /* 6: nav items, menu rows, segmented items */
+  --radius-button: calc(var(--radius) - 5px); /* 7: buttons (32–36px tall) */
+  --radius-input: calc(var(--radius) - 4px); /* 8: inputs/selects, 32px icon buttons, segmented tracks */
+  --radius-tile: calc(var(--radius) - 2px); /* 10: 40px tiles, callouts, inner panels, popovers */
+  --radius-avatar: calc(var(--radius) - 1px); /* 11: 44px avatars / icon tiles */
+  --radius-card: var(--radius); /* 12: cards */
+  --radius-dialog: calc(var(--radius) + 2px); /* 14: dialogs, chat bubbles */
+  /* chat bubbles: outgoing 14 14 4 14 (`rounded-bubble`), incoming 4 14 14 14 (`rounded-bubble-in`) */
+  --radius-bubble: var(--radius-dialog) var(--radius-dialog) var(--radius-tag) var(--radius-dialog);
+  --radius-bubble-in: var(--radius-tag) var(--radius-dialog) var(--radius-dialog) var(--radius-dialog);
+}

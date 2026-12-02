@@ -1,0 +1,47 @@
+# Example function (docs/functions.md "Conversation hooks"). Not enabled anywhere: copy it to
+# functions/conversation-brief/function.yaml in an environment branch (or paste it into the
+# Functions editor), then replace the modelConfig id with a chat model config of your project.
+#
+# turn.started: before the model answers each user message, a cheap model refreshes a short brief of
+# the conversation (topic + the user's language). The `variables` output is merged into the
+# conversation state, so the agent's instructions can use {{state.conversation_brief}} and
+# {{state.language}} on the very same turn. It fails open: a slow or failing run never blocks the reply.
+id: 00000000-0000-4000-8000-00000000b001
+slug: conversation-brief
+name: Conversation brief
+description: Keeps a one-line brief of the conversation and the user's language in state.
+params:
+  maxWords:
+    type: integer
+    default: 25
+    description: Upper bound for the brief's length
+triggers:
+  - 'on': turn.started
+    # Skip the very first message: there is nothing to summarise yet.
+    when: "$count(transcript.messages[role = 'user']) > 1"
+steps:
+  - id: brief
+    type: llm
+    modelConfig: 00000000-0000-4000-8000-0000000000aa
+    system: You summarise support conversations for another assistant. Be factual and neutral.
+    prompt: |
+      Previous brief: {{ state.conversation_brief }}
+      Conversation so far:
+      {{ transcript.text }}
+
+      Write a brief of at most {{ params.maxWords }} words covering what the user wants and what
+      has been settled, and name the language of the user's latest message (ISO 639-1 code).
+    temperature: 0
+    maxTokens: 200
+    output:
+      schema:
+        type: object
+        required: [brief, language]
+        properties:
+          brief: { type: string }
+          language: { type: string }
+      retries: 1
+    next: done
+  - id: done
+    type: end
+    output: "{{ { 'variables': { 'conversation_brief': steps.brief.brief, 'language': steps.brief.language } } }}"

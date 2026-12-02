@@ -1,0 +1,315 @@
+spring:
+  application:
+    name: platform-bootstrap
+
+  # The vector-database adapters (platform-langchain4j integration.adapters) put the Cassandra,
+  # MongoDB, Elasticsearch and Couchbase client libraries on the classpath. Spring Boot would then
+  # auto-configure a client for each and try to connect to localhost at startup (without this, the context
+  # fails with "Could not reach any contact point 127.0.0.1:9042"). The platform builds those clients
+  # itself, per connection, so these auto-configurations must stay off.
+  autoconfigure:
+    exclude:
+      - org.springframework.boot.autoconfigure.cassandra.CassandraAutoConfiguration
+      - org.springframework.boot.autoconfigure.couchbase.CouchbaseAutoConfiguration
+      - org.springframework.boot.autoconfigure.mongo.MongoAutoConfiguration
+      - org.springframework.boot.autoconfigure.mongo.MongoReactiveAutoConfiguration
+      - org.springframework.boot.autoconfigure.elasticsearch.ElasticsearchClientAutoConfiguration
+      - org.springframework.boot.autoconfigure.elasticsearch.ElasticsearchRestClientAutoConfiguration
+      - org.springframework.boot.autoconfigure.elasticsearch.ReactiveElasticsearchClientAutoConfiguration
+
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:25432/platform}
+    username: ${SPRING_DATASOURCE_USERNAME:platform}
+    password: ${SPRING_DATASOURCE_PASSWORD:platform}
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      # Flyway (below) owns the schema; Hibernate only ever validates against it, never creates
+      # or alters tables — a mismatch between V1__init.sql and the JPA entities should fail fast
+      # at startup rather than silently drift.
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          lob:
+            non_contextual_creation: true
+      # hibernate-validator is on the classpath only to validate the @ConfigurationProperties records
+      # (backend/CLAUDE.md "Configuration"); no entity carries constraints, so keep JPA's own Bean
+      # Validation integration off rather than letting it validate every insert/update for nothing.
+      jakarta:
+        persistence:
+          validation:
+            mode: none
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+  # Spring Session JDBC backs the BFF's httpOnly `SESSION` cookie (HttpOnly, SameSite=Lax are
+  # Spring Session's DefaultCookieSerializer defaults) so sessions survive backend restarts/redeploys
+  # on the same Postgres, no Redis. Its SPRING_SESSION / SPRING_SESSION_ATTRIBUTES tables are created
+  # by Flyway (V2__spring_session.sql, vendored from spring-session-jdbc), not by Spring Session.
+  session:
+    jdbc:
+      initialize-schema: never
+    timeout: ${PLATFORM_SESSION_TIMEOUT:8h}
+
+  # KbUploadStorageService's real file-upload endpoint (POST
+  # /api/v1/knowledge-bases/{kbId}/sources/upload) — caps a single upload at 20MB (matches
+  # KbUploadStorageService.MAX_UPLOAD_BYTES; Spring rejects an oversized part before it even
+  # reaches that service's own check if this is left at the framework's 1MB/10MB defaults).
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 20MB
+
+# Every key below that application code reads is bound to a typed, @Validated
+# @ConfigurationProperties record (platform-application `com.platform.application.config`,
+# platform-api `RuntimeSocketProperties`); the record holds the defaults and this file mirrors them
+# (ConfigurationPropertiesDefaultsTest fails when the two drift). See backend/CLAUDE.md
+# "Configuration".
+
+# --- Identity: plain Spring Security (no external IdP) -----------------------------------------
+# Users/passwords/org membership/sessions/SSO are all owned by this backend (see
+# platform-application's identity package, platform-api's security package, infra/CLAUDE.md "Auth API").
+platform:
+  # Browser-facing origin of the app (frontend-next, which proxies /auth, /oauth2, /login/oauth2,
+  # /bff, /api/v1 here). Used to build the values an org admin pastes into their IdP (OIDC redirect
+  # URI, SAML ACS/entity id) in GET /api/v1/orgs/{orgId}/sso-config. The live OAuth2 redirect_uri
+  # itself is computed per request from {baseUrl} (X-Forwarded-* headers, see server below).
+  public-base-url: ${PLATFORM_PUBLIC_BASE_URL:http://localhost:23000}
+  git-webhooks:
+    # The backend's origin as a Gitea/GitLab server reaches it; push webhooks are auto-registered at
+    # <this>/webhooks/gitea|gitlab when a project is connected (GitWebhookRegistrationService).
+    # Default suits a host-run backend + the compose Gitea container; compose's backend service sets
+    # http://backend:8080. Blank = don't auto-register.
+    callback-base-url: ${PLATFORM_GIT_WEBHOOK_BASE_URL:http://host.docker.internal:28080}
+    # On startup, (re-)ensure the push webhook of every existing Gitea/GitLab project, off the main
+    # thread and best effort (GitWebhookStartupRegistrar). Skipped when callback-base-url is blank.
+    register-on-startup: ${PLATFORM_GIT_WEBHOOK_REGISTER_ON_STARTUP:true}
+  auth:
+    lockout:
+      # POST /auth/login: lock a login key for `duration` after `max-failures` consecutive bad
+      # passwords (LoginAttemptService). Locked logins get the same generic 401.
+      max-failures: ${PLATFORM_LOGIN_MAX_FAILURES:5}
+      duration: ${PLATFORM_LOGIN_LOCK_DURATION:PT15M}
+  # Local-dev only: DevOrgSeeder creates user dev/dev (dev@example.com) as OWNER of org `acme-dev`.
+  # Off by default; on in docker-compose and the `local` profile.
+  dev-seed:
+    enabled: ${PLATFORM_DEV_SEED_ENABLED:false}
+  # Outbound webhook SSRF guard (WebhookUrlPolicy). Loopback/RFC 1918/CGNAT/ULA targets are refused
+  # unless this is true - turn it on only for a self-hosted install whose webhook receivers live on
+  # the same private network (or a local test receiver, e.g. host.docker.internal). Link-local /
+  # cloud-metadata (169.254.0.0/16, fd00:ec2::254, ...) targets stay blocked either way.
+  webhooks:
+    allow-private-targets: ${PLATFORM_WEBHOOKS_ALLOW_PRIVATE_TARGETS:false}
+  # Knowledge base URL-source SSRF guard (KnowledgeSourceUrlPolicy, same rules as webhooks).
+  # Private targets (localhost, Docker service names like postgres/backend/minio, RFC 1918) are
+  # refused unless this is true - only for indexing an intranet site on a trusted network. The
+  # cloud metadata service (169.254.169.254 etc.) stays blocked either way.
+  knowledge:
+    allow-private-sources: ${PLATFORM_KNOWLEDGE_ALLOW_PRIVATE_SOURCES:false}
+  # Custom human handoff (Voiceflow-compatible, HumanHandoffService). The integration's base URL is
+  # checked by HandoffUrlPolicy: private targets (localhost, host.docker.internal, RFC 1918) need this
+  # opt-in; cloud metadata stays blocked either way. Each outbound call: 10 s timeout, up to
+  # `max-retries` retries on 429/5xx/timeouts with exponential backoff from `retry-initial-delay`.
+  handoff:
+    allow-private-targets: ${PLATFORM_HANDOFF_ALLOW_PRIVATE_TARGETS:false}
+    request-timeout: ${PLATFORM_HANDOFF_REQUEST_TIMEOUT:PT10S}
+    max-retries: ${PLATFORM_HANDOFF_MAX_RETRIES:3}
+    retry-initial-delay: ${PLATFORM_HANDOFF_RETRY_INITIAL_DELAY:PT0.5S}
+    # Turns sent as context.transcript on POST /conversations.
+    transcript-turns: ${PLATFORM_HANDOFF_TRANSCRIPT_TURNS:20}
+  # Agent hop loop (HopLoopRunner, docs/agent-routing.md): agent hops per turn (first one included)
+  # and the platform-wide reply when the cap stops a turn with no text (blank = built-in default).
+  chat:
+    max-agent-hops: 4
+    hop-cap-fallback-message: ""
+  # Gitless projects (docs/gitless.md): backfill virtual repositories of legacy projects on startup.
+  gitless:
+    backfill-on-startup: true
+  # Transcript translation (ConversationTranslationService): upper bound for one utility-model
+  # call; past it the call is interrupted and the request answers 502 TRANSLATION_FAILED.
+  translation:
+    timeout: ${PLATFORM_TRANSLATION_TIMEOUT:PT30S}
+  # Trace export: OpenTelemetry OTLP with OpenInference attributes (platform-langchain4j
+  # observability/export/ObservabilityProperties). Global exporters are a list bound from
+  # platform.observability.exporters[n].{name,preset,endpoint,protocol,headers,enabled,capture-content,timeout}
+  # -- env form PLATFORM_OBSERVABILITY_EXPORTERS_0_PRESET=braintrust etc. (dashes dropped:
+  # ..._0_CAPTURECONTENT). Deliberately not declared here: a YAML list would be replaced wholesale
+  # by the env-var list anyway. None configured (and no per-project destination) = no-op.
+  observability:
+    capture-content: ${OBSERVABILITY_CAPTURE_CONTENT:true}
+    allow-private-targets: ${PLATFORM_OBSERVABILITY_ALLOW_PRIVATE_TARGETS:false}
+    project-name: ${PLATFORM_OBSERVABILITY_PROJECT_NAME:platform}
+  # Voiceflow V4 session-first runtime (/v4/sessions, /v4/interact, see backend/CLAUDE.md "V4 runtime").
+  runtime:
+    session:
+      # Hard cap on a session's life, and the sliding inactivity timeout (each interact extends
+      # expires_at to min(created_at + ttl, now + inactivity-timeout)). Expired -> 404.
+      ttl: ${PLATFORM_RUNTIME_SESSION_TTL:PT24H}
+      inactivity-timeout: ${PLATFORM_RUNTIME_SESSION_INACTIVITY_TIMEOUT:PT30M}
+      # Sweeper that ends idle/expired sessions (endReason "timeout") and emits runtime.session.end.
+      sweep-interval: ${PLATFORM_RUNTIME_SESSION_SWEEP_INTERVAL:PT1M}
+    files:
+      # V4 attachment uploads (POST /v4/interact/upload) - local disk, session-scoped dirs.
+      dir: ${PLATFORM_RUNTIME_UPLOADS_DIR:./data/runtime-uploads}
+      max-bytes: ${PLATFORM_RUNTIME_FILE_MAX_BYTES:20971520}
+      max-per-turn: ${PLATFORM_RUNTIME_FILE_MAX_PER_TURN:10}
+      # Uploaded files outlive their session by at most this long (cleanup job).
+      ttl: ${PLATFORM_RUNTIME_FILE_TTL:PT24H}
+      # file-action URLs that are NOT our own uploads are fetched through the SSRF-safe
+      # OutboundUrlPolicy/PinnedHttpFetcher. Private targets need this opt-in; cloud metadata
+      # stays blocked either way.
+      allow-private-urls: ${PLATFORM_RUNTIME_ALLOW_PRIVATE_FILE_URLS:false}
+      # Characters of extracted text (PDF/text) added to the turn per file.
+      max-extracted-chars: ${PLATFORM_RUNTIME_FILE_MAX_EXTRACTED_CHARS:50000}
+    # V4 Socket.IO runtime (RuntimeSocketServer): its own Netty listener, path /v4/interact/socket.
+    # Host run: localhost:28082; compose sets 8082 in the container and publishes it as 28082.
+    socket:
+      enabled: ${PLATFORM_RUNTIME_SOCKET_ENABLED:true}
+      host: ${PLATFORM_RUNTIME_SOCKET_HOST:0.0.0.0}
+      port: ${PLATFORM_RUNTIME_SOCKET_PORT:28082}
+      path: /v4/interact/socket
+      # CORS for the polling transport: empty = echo the caller's Origin (auth is in the events, no cookies).
+      allowed-origin: ${PLATFORM_RUNTIME_SOCKET_ALLOWED_ORIGIN:}
+      max-message-bytes: ${PLATFORM_RUNTIME_SOCKET_MAX_MESSAGE_BYTES:65536}
+      rate-limit-per-second: ${PLATFORM_RUNTIME_SOCKET_RATE_LIMIT:5}
+      idle-timeout: ${PLATFORM_RUNTIME_SOCKET_IDLE_TIMEOUT:PT30M}
+      start-timeout: ${PLATFORM_RUNTIME_SOCKET_START_TIMEOUT:PT30S}
+      # How long stop() lets in-flight emits drain before the event loops close.
+      shutdown-grace: PT0.3S
+  # Schema detection (StateShapeObservationService): initial/updated state payloads are observed
+  # off the request path; an undeclared key seen at least `min-occurrences` times is suggested as a
+  # state-variable declaration (GET /api/v1/environments/{envId}/state-variables/suggestions).
+  state:
+    schema-detection:
+      enabled: ${PLATFORM_STATE_SCHEMA_DETECTION_ENABLED:true}
+      # false = observe inline on the request thread (ITs).
+      async: true
+      min-occurrences: ${PLATFORM_STATE_SCHEMA_MIN_OCCURRENCES:3}
+  # Read-only system.* variables (docs/system-variables.md): time zone used when the conversation
+  # state has no valid `timezone` key.
+  system-variables:
+    default-timezone: ${PLATFORM_SYSTEM_VARIABLES_DEFAULT_TIMEZONE:UTC}
+  # Functions (docs/functions.md): limits and the bounded worker pool runs execute on.
+  functions:
+    max-steps: ${PLATFORM_FUNCTIONS_MAX_STEPS:50}
+    run-timeout: ${PLATFORM_FUNCTIONS_RUN_TIMEOUT:PT5M}
+    max-transcript-chars: ${PLATFORM_FUNCTIONS_MAX_TRANSCRIPT_CHARS:100000}
+    wait-timeout: ${PLATFORM_FUNCTIONS_WAIT_TIMEOUT:PT60S}
+    workers: ${PLATFORM_FUNCTIONS_WORKERS:4}
+    queue-capacity: ${PLATFORM_FUNCTIONS_QUEUE_CAPACITY:200}
+    expression-timeout: ${PLATFORM_FUNCTIONS_EXPRESSION_TIMEOUT:PT2S}
+    expression-max-depth: ${PLATFORM_FUNCTIONS_EXPRESSION_MAX_DEPTH:200}
+    webhook-timeout: ${PLATFORM_FUNCTIONS_WEBHOOK_TIMEOUT:PT15S}
+    webhook-max-response-bytes: 1048576
+    # Budgets of the synchronous turn.started / conversation.started hooks (FunctionHookService).
+    turn-started-timeout: PT5S
+    conversation-started-timeout: PT10S
+
+# This platform's own project-scaffold template repo (the GitHub "generate from template"
+# source new projects are created from — see ProjectRepositoryProvisioner). No real template
+# repo exists yet; CHANGE_ME makes that obvious rather than silently pointing at a fake org.
+github:
+  # Browser-facing web root (GitHostUrls); set GITHUB_WEB_URL for GitHub Enterprise Server.
+  # gitlab.web-url / gitea.web-url (GITLAB_WEB_URL / GITEA_WEB_URL) default to their base-url and
+  # are not declared here: their default is the bound base-url (GitLabProperties / GiteaProperties).
+  web-url: https://github.com
+  template:
+    owner: ${GITHUB_TEMPLATE_OWNER:CHANGE_ME}
+    repo: ${GITHUB_TEMPLATE_REPO:CHANGE_ME}
+
+# GitLabProviderAdapter's single global bot credential (see GitProviderAdapterBeansConfig) — this
+# platform is self-hosted-single-tenant for GitLab/Gitea, unlike GitHub's per-installation App
+# auth, so one token/instance is enough. No real GitLab account is wired up by default; CHANGE_ME
+# makes that obvious the same way github.template.* does above.
+gitlab:
+  base-url: ${GITLAB_BASE_URL:https://gitlab.com}
+  token: ${GITLAB_TOKEN:CHANGE_ME}
+  # Optional platform-wide X-Gitlab-Token accepted on POST /webhooks/gitlab (for hand-made hooks);
+  # auto-registered hooks use a per-project secret (projects.git_webhook_secret). Blank = none.
+  webhook-secret: ${GITLAB_WEBHOOK_SECRET:}
+
+# GiteaProviderAdapter's credentials for the LOCAL DEV test harness — infra/docker-compose.yml's
+# seeded `gitea` service (see infra/CLAUDE.md's "Gitea" section). Defaults assume a host-run
+# backend (dev-run.sh) reaching the published host port; infra/docker-compose.yml's `backend`
+# service overrides gitea.base-url to the internal `http://gitea:3000` hostname for
+# container-to-container calls.
+# GITEA_ADMIN_USERNAME/GITEA_ADMIN_PASSWORD are the exact same env vars infra/.env already sets
+# for gitea-init's seeding step (see infra/.env.example) — dev-run.sh sources infra/.env, so a
+# host-run backend picks these up automatically with no separate credential to keep in sync.
+gitea:
+  base-url: ${GITEA_BASE_URL:http://localhost:23001}
+  username: ${GITEA_ADMIN_USERNAME:platform-bot}
+  password: ${GITEA_ADMIN_PASSWORD:CHANGE_ME}
+  # Optional platform-wide HMAC secret accepted on POST /webhooks/gitea (X-Gitea-Signature), for
+  # hand-made hooks; auto-registered hooks use a per-project secret. Blank = none.
+  webhook-secret: ${GITEA_WEBHOOK_SECRET:}
+
+# Local-disk storage root for UPLOADED_OBJECT-kind knowledge base source files (see
+# KbUploadStorageService's javadoc for the full rationale — this self-hosted stack has no
+# S3/object-store service in infra/docker-compose.yml, deliberately, so uploads land on local disk
+# instead). Host-run dev-run.sh's cwd is backend/ (it cd's there before `./gradlew bootRun`), so
+# this relative default resolves to backend/data/kb-uploads for a host-run backend;
+# infra/docker-compose.yml's `backend` service overrides KB_UPLOADS_DIR to /data/kb-uploads, a
+# path backed by that file's new `kb-uploads-data` named volume (same convention as
+# `pgdata`/`gitea-data`) so uploads survive a container restart.
+kb:
+  uploads:
+    dir: ${KB_UPLOADS_DIR:./data/kb-uploads}
+    # Upload blob GC (UploadBlobGarbageCollector): deletes <dir>/blobs/<projectId>/<sha256> files no
+    # kb_sources row, gitless fork snapshot or environment-branch kb.yaml of the project references,
+    # once older than the grace period. Dry run: GET /api/v1/projects/{projectId}/upload-blobs/gc-report.
+    blob-gc:
+      enabled: ${KB_UPLOAD_BLOB_GC_ENABLED:true}
+      cron: ${KB_UPLOAD_BLOB_GC_CRON:0 30 3 * * *}
+      grace-period: ${KB_UPLOAD_BLOB_GC_GRACE_PERIOD:P7D}
+
+server:
+  port: ${SERVER_PORT:28080}
+  # Trust X-Forwarded-Host/-Port/-Proto/-For on every request and rewrite the request's apparent
+  # scheme/host/port from them (Spring's ForwardedHeaderFilter) — needed because frontend-next's
+  # next.config.ts `rewrites()` proxies /oauth2, /login/oauth2, /logout (and /api/v1, /bff) to this
+  # backend: the proxied request's literal Host header becomes the *destination*
+  # (`backend:8080`/`localhost:8080`), not the browser's original origin, but Next.js's proxy does
+  # add the standard X-Forwarded-* headers reflecting that original origin - confirmed live via a
+  # raw socket capture of what `bun run dev`'s rewrite proxy actually sends. Without this, every
+  # `{baseUrl}`-based redirect Spring Security computes (the OAuth2 callback `redirectUri`, the
+  # post-login `defaultSuccessUrl`, the post-logout redirect - all in platform-api's
+  # SecurityConfig) resolves to the backend's own origin instead of the
+  # browser-facing frontend origin, breaking SSO (the org's IdP rejects the authorization request:
+  # the computed redirect_uri doesn't match the redirect URI registered there). Safe to trust unconditionally here since nothing untrusted
+  # sits in front of this backend in the deployments this config targets — a real production
+  # deployment behind an actual external reverse proxy/load balancer would need the same setting,
+  # this isn't a dev-only workaround.
+  forward-headers-strategy: framework
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
+  # Same rationale as spring.autoconfigure.exclude above: these stores are only reached through the
+  # per-connection LangChain4j adapters, never through Spring-managed clients, so no health checks.
+  health:
+    cassandra:
+      enabled: false
+    couchbase:
+      enabled: false
+    mongo:
+      enabled: false
+    elasticsearch:
+      enabled: false
+    redis:
+      enabled: false
+    neo4j:
+      enabled: false
+
+logging:
+  level:
+    com.platform: INFO

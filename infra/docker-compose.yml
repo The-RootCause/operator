@@ -1,0 +1,369 @@
+name: ${COMPOSE_PROJECT_NAME:-platform}
+
+# Local/self-hosted bootstrap stack for the platform (docs/architecture.md section 5).
+#
+# Usage (see SETUP.md at the repo root):
+#   infra/scripts/generate-env.sh      # writes infra/.env with fresh random secrets
+#   cd infra && docker compose up -d --build
+# Optional GitHub App: place its private key at infra/secrets/github-app-key.pem (gitignored,
+# never commit it). Without it the stack still starts; projects are gitless or Gitea-backed.
+#
+# Health-based dependency chain: postgres -> backend -> frontend-next. There is NO identity-provider
+# container: the backend itself owns users, sessions, org membership and per-org SSO (plain Spring
+# Security - see infra/CLAUDE.md "Auth API").
+#
+# No observability backend runs in this stack: the backend exports OpenTelemetry traces (OpenInference
+# attributes) over OTLP to whatever you configure - Arize Phoenix/AX, Braintrust, an external
+# Langfuse, Honeycomb, Datadog, any OTLP collector. Global exporters go in the optional
+# infra/observability.env (gitignored, see the `backend` service's env_file and SETUP.md
+# "Observability (OpenTelemetry / OpenInference)"); per-project destinations are set in the UI.
+# With none configured, tracing is a no-op.
+#
+# No reverse proxy / gateway: every service is published directly on its own host port (see the
+# service inventory in infra/CLAUDE.md); frontend-next's next.config.ts rewrites() proxy the API
+# and auth paths to the backend, so the browser only talks to localhost:23000.
+#
+# Running a SECOND stack from a git worktree (e.g. an agent verifying a change in isolation)?
+# Set COMPOSE_PROJECT_NAME to something else first (`export COMPOSE_PROJECT_NAME=platform-wt1`)
+# -- otherwise it silently attaches to and recreates the containers/network of whichever stack
+# is already running under the default `platform` name, main-checkout or not (e.g. restarting
+# its Postgres container).
+networks:
+  platform:
+    name: ${COMPOSE_PROJECT_NAME:-platform}-net
+
+volumes:
+  pgdata:
+  gitea-data:
+  # KbUploadStorageService's local-disk store for UPLOADED_OBJECT-kind knowledge base source files
+  # (see backend/CLAUDE.md's knowledge-base section / that class's javadoc) — this platform's own
+  # code still has no S3/object-store service of its own, so uploads persist here instead, same
+  # named-volume convention as pgdata/gitea-data so they survive a container restart/recreate.
+  kb-uploads-data:
+  # Voiceflow V4 runtime attachment uploads (POST /v4/interact/upload, served at /v4/files/...),
+  # session-scoped dirs, cleaned up by the backend when sessions end / files expire.
+  runtime-uploads:
+  # `integrations` profile only (qdrant/chroma services below).
+  qdrant-data:
+  chroma-data:
+  weaviate-data:
+
+services:
+  postgres:
+    # Long-running service: come back by itself after an OOM kill (seen during image builds on a ~8 GB Docker VM).
+    restart: unless-stopped
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: platform
+      POSTGRES_USER: platform
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports:
+      - "25432:5432"
+    networks:
+      - platform
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U platform"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  # Gitea: a lightweight, self-hosted git host used purely as a local/self-hosted test target for
+  # the provider-agnostic GitProviderPort write path (backend/platform-gitea-sync's
+  # GiteaProviderAdapter) - so branch/commit/PR flows are exercisable end to end with zero real
+  # GitHub/GitLab account or network access. Not part of the GitHub App path at all; a project's
+  # git_provider column just needs to be GITEA and point at the seeded test-repo below.
+  #
+  # Uses Gitea's built-in sqlite3 support rather than the shared postgres instance - this is purely a throwaway local test fixture, not a service whose data
+  # needs to coexist transactionally with the rest of the stack, so a second real DB dependency
+  # would be pure overhead. sqlite3 support is compiled into the official gitea/gitea image
+  # (confirmed live: startup log prints "SQLite3 support is enabled" with no extra config).
+  gitea:
+    # Long-running service: come back by itself after an OOM kill (seen during image builds on a ~8 GB Docker VM).
+    restart: unless-stopped
+    image: gitea/gitea:1.22.6
+    environment:
+      # GITEA__<section>__<key> is Gitea's documented env-var-to-app.ini convention
+      # (docs.gitea.com/installation/install-with-docker#environment-variables) - applied to
+      # /data/gitea/conf/app.ini on every container start, so these stay authoritative even
+      # though app.ini itself persists in the gitea-data volume across restarts.
+      GITEA__security__INSTALL_LOCK: "true" # skip the interactive install wizard entirely
+      GITEA__database__DB_TYPE: sqlite3
+      # Published at localhost:23001 for a host-run backend and for browsing the seeded repo; the
+      # containerized backend uses http://gitea:3000 (GITEA_BASE_URL below). DOMAIN/ROOT_URL drive
+      # Gitea's own links (clone URLs, API html_url fields), so they match the published port.
+      GITEA__server__DOMAIN: localhost
+      GITEA__server__ROOT_URL: http://localhost:23001/
+      GITEA__server__HTTP_PORT: "3000"
+      GITEA__server__DISABLE_SSH: "true" # no SSH clone/push path needed - HTTP contents API only
+      GITEA__service__DISABLE_REGISTRATION: "true" # only the seeded platform-bot account should exist
+      GITEA__DEFAULT__RUN_MODE: prod
+      # Gitea refuses webhook deliveries to private/loopback hosts by default; the backend's push
+      # webhook (/webhooks/gitea, auto-registered on project connect) is on the Docker network
+      # (backend:8080) or the host (host.docker.internal), both private addresses.
+      GITEA__webhook__ALLOWED_HOST_LIST: "external,private,loopback"
+    volumes:
+      - gitea-data:/data
+    ports:
+      # Host-run backend (backend/scripts/dev-run.sh) and browser access; containers use gitea:3000.
+      - "23001:3000"
+    networks:
+      - platform
+    healthcheck:
+      # /api/healthz is Gitea's documented health endpoint; curl ships in this image. Port 3000 is
+      # the in-container port.
+      test: ["CMD", "curl", "-f", "http://localhost:3000/api/healthz"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 20s
+
+  # One-shot seeding container: creates the fixed platform-bot admin user (via the `gitea` CLI,
+  # operating directly on the same sqlite DB through the shared gitea-data volume - there's no
+  # HTTP API to create the very first admin user) plus a seeded test-repo (via Gitea's own REST
+  # API once the server is up). See infra/gitea/seed.sh for the full idempotent script and
+  # infra/gitea/CLAUDE.md-equivalent notes in infra/CLAUDE.md for exactly what's seeded.
+  #
+  # Deliberately a SEPARATE container sharing gitea's volume, not a `docker exec` into the `gitea`
+  # container itself - keeps seeding declarative/reproducible as part of `docker compose up`
+  # rather than a manual post-up step, and matches the standard "CLI sidecar over a shared volume"
+  # idiom used by other real-world Gitea Compose setups for auto-provisioning an admin user.
+  gitea-init:
+    image: gitea/gitea:1.22.6
+    depends_on:
+      gitea:
+        condition: service_healthy
+    environment:
+      GITEA_ADMIN_USERNAME: ${GITEA_ADMIN_USERNAME}
+      GITEA_ADMIN_PASSWORD: ${GITEA_ADMIN_PASSWORD}
+    volumes:
+      - gitea-data:/data
+      - ./gitea/seed.sh:/seed/seed.sh:ro
+    networks:
+      - platform
+    # /usr/bin/entrypoint (the image's own ENTRYPOINT - see its comment in infra/CLAUDE.md) runs
+    # as root, reconciles the `git` user's UID/GID and ensures /data's subfolders exist, then
+    # execs whatever CMD is given - so `su-exec git ...` here is what actually drops to the same
+    # uid (1000) the long-running `gitea` service's own process uses, matching /data's real
+    # ownership (confirmed live: running admin commands as any other uid against an
+    # already-initialized volume fails to open the sqlite DB file).
+    command: ["su-exec", "git", "/seed/seed.sh"]
+    restart: "no"
+
+  # ---------------------------------------------------------------------------------------------
+  # Optional external vector stores for the pluggable-vector-store integration (see
+  # docs/integrations-contract.md and this directory's CLAUDE.md "Integrations profile"). Behind the
+  # `integrations` compose profile, so a plain `docker compose up` never starts them; start them
+  # on their own (touches no other container) with:
+  #   docker compose --profile integrations up -d qdrant weaviate chroma
+  # From the containerized backend use http://qdrant:6334 (gRPC — the Qdrant Java client is
+  # gRPC-only), http://weaviate:8080 and http://chroma:8000; from a host-run backend use
+  # localhost:26334 / localhost:28081 / localhost:28000.
+  # ---------------------------------------------------------------------------------------------
+  qdrant:
+    image: qdrant/qdrant:v1.17.1 # matches the io.qdrant:client 1.17.0 that langchain4j-qdrant pulls in
+    profiles: ["integrations"]
+    ports:
+      - "26333:6333" # REST + web dashboard (http://localhost:26333/dashboard)
+      - "26334:6334" # gRPC (what the platform connects to)
+    volumes:
+      - qdrant-data:/qdrant/storage
+    networks:
+      - platform
+    restart: unless-stopped
+
+  weaviate:
+    image: semitechnologies/weaviate:1.32.0
+    profiles: ["integrations"]
+    environment:
+      AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED: "true" # local test target only — no API key
+      PERSISTENCE_DATA_PATH: /var/lib/weaviate
+      DEFAULT_VECTORIZER_MODULE: none # the platform supplies its own embeddings
+      CLUSTER_HOSTNAME: node1
+    ports:
+      - "28081:8080" # REST (backend container: http://weaviate:8080)
+      - "25051:50051" # gRPC
+    volumes:
+      - weaviate-data:/var/lib/weaviate
+    networks:
+      - platform
+    restart: unless-stopped
+
+  chroma:
+    image: chromadb/chroma:1.5.9
+    profiles: ["integrations"]
+    environment:
+      IS_PERSISTENT: "TRUE"
+      ANONYMIZED_TELEMETRY: "FALSE"
+    ports:
+      - "28000:8000"
+    volumes:
+      - chroma-data:/data
+    networks:
+      - platform
+    restart: unless-stopped
+
+  backend:
+    # Long-running service: come back by itself after an OOM kill (seen during image builds on a ~8 GB Docker VM).
+    restart: unless-stopped
+    build:
+      context: ../backend
+      dockerfile: platform-bootstrap/Dockerfile
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+
+      # --- Datasource ---
+      # Container-internal port stays 8080 (published as 28080); application.yml's host-dev default is 28080.
+      SERVER_PORT: "8080"
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/platform
+      SPRING_DATASOURCE_USERNAME: platform
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+
+      # --- Identity (plain Spring Security, no IdP container) ---
+      # Browser-facing origin; used for the SSO values shown to org admins (OIDC redirect URI etc).
+      PLATFORM_PUBLIC_BASE_URL: http://localhost:23000
+      # Dev seed: user dev/dev (dev@example.com) as OWNER of org `acme-dev`. See DevOrgSeeder.
+      # On by default for local use; set PLATFORM_DEV_SEED_ENABLED=false in infra/.env for any
+      # deployment other people can reach (see SETUP.md "First login").
+      PLATFORM_DEV_SEED_ENABLED: ${PLATFORM_DEV_SEED_ENABLED:-true}
+      # Outbound webhooks to loopback/private-network receivers (e.g. a local test receiver on
+      # host.docker.internal) are refused unless this is "true" - opt in via infra/.env. Cloud
+      # metadata/link-local targets stay blocked regardless. See WebhookUrlPolicy.
+      PLATFORM_WEBHOOKS_ALLOW_PRIVATE_TARGETS: ${PLATFORM_WEBHOOKS_ALLOW_PRIVATE_TARGETS:-false}
+      # Same guard for knowledge base URL sources (KnowledgeSourceUrlPolicy): private/Docker-internal
+      # hosts refused unless "true"; cloud metadata always refused.
+      PLATFORM_KNOWLEDGE_ALLOW_PRIVATE_SOURCES: ${PLATFORM_KNOWLEDGE_ALLOW_PRIVATE_SOURCES:-false}
+      # Same guard for human-handoff integration base URLs (HandoffUrlPolicy), e.g. a mock handoff
+      # service on host.docker.internal: refused unless "true"; cloud metadata always refused.
+      PLATFORM_HANDOFF_ALLOW_PRIVATE_TARGETS: ${PLATFORM_HANDOFF_ALLOW_PRIVATE_TARGETS:-false}
+
+      # --- GitHub App ---
+      GITHUB_APP_ID: ${GITHUB_APP_ID}
+      GITHUB_APP_PRIVATE_KEY_PATH: ${GITHUB_APP_PRIVATE_KEY_PATH}
+      GITHUB_WEBHOOK_SECRET: ${GITHUB_WEBHOOK_SECRET}
+      GITHUB_TEMPLATE_OWNER: ${GITHUB_TEMPLATE_OWNER}
+      GITHUB_TEMPLATE_REPO: ${GITHUB_TEMPLATE_REPO}
+
+      # --- Gitea (GitProviderPort local test target, see infra/CLAUDE.md's "Gitea" section) ---
+      # Internal container-to-container hostname, not the published localhost:23001 host port
+      # application.yml's own default assumes (that default is for a host-run dev-run.sh backend)
+      GITEA_BASE_URL: http://gitea:3000
+      # Browser-facing URL of the same Gitea (project API `gitRepoBaseUrl`/`gitHostBaseUrl`)
+      GITEA_WEB_URL: http://localhost:23001
+      # Where Gitea delivers push webhooks back to this backend (auto-registered on project connect).
+      PLATFORM_GIT_WEBHOOK_BASE_URL: ${PLATFORM_GIT_WEBHOOK_BASE_URL:-http://backend:8080}
+      # Optional platform-wide secrets accepted on /webhooks/gitea|gitlab (hand-made hooks only).
+      GITEA_WEBHOOK_SECRET: ${GITEA_WEBHOOK_SECRET:-}
+      GITLAB_WEBHOOK_SECRET: ${GITLAB_WEBHOOK_SECRET:-}
+      GITEA_ADMIN_USERNAME: ${GITEA_ADMIN_USERNAME}
+      GITEA_ADMIN_PASSWORD: ${GITEA_ADMIN_PASSWORD}
+
+      # --- Application-level secrets ---
+      # AES-256 key for platform-application's ApiKeyService (org API keys / BYO LLM provider
+      # keys). Added post-hoc: not part of the original infra pass, needed once ApiKeyService
+      # was implemented.
+      API_KEY_ENCRYPTION_SECRET: ${API_KEY_ENCRYPTION_SECRET}
+
+      # --- Observability (OTLP / OpenInference, platform.observability.* in application.yml) ---
+      # "false" = no message/input/output/document bodies are recorded or exported (metadata and
+      # token counts only).
+      OBSERVABILITY_CAPTURE_CONTENT: ${OBSERVABILITY_CAPTURE_CONTENT:-true}
+      # "true" lets PER-PROJECT observability destinations target loopback/private-network/Docker
+      # service hosts (e.g. a local Phoenix). Cloud metadata stays blocked either way. Global
+      # exporters (infra/observability.env) are admin-configured and not subject to this.
+      PLATFORM_OBSERVABILITY_ALLOW_PRIVATE_TARGETS: ${PLATFORM_OBSERVABILITY_ALLOW_PRIVATE_TARGETS:-false}
+
+      # --- Knowledge base file uploads (KbUploadStorageService) ---
+      # Local-disk storage root inside the container, backed by the kb-uploads-data named volume
+      # below — see application.yml's kb.uploads.dir comment for the host-run default this
+      # overrides.
+      KB_UPLOADS_DIR: /data/kb-uploads
+      PLATFORM_RUNTIME_UPLOADS_DIR: /data/runtime-uploads
+      # Voiceflow V4 Socket.IO runtime (RuntimeSocketServer, path /v4/interact/socket): own Netty port.
+      PLATFORM_RUNTIME_SOCKET_PORT: "8082"
+    # Optional global OTLP exporters (PLATFORM_OBSERVABILITY_EXPORTERS_<n>_*), any number of them.
+    # Gitignored, not shipped; a missing file is fine (Compose >= 2.24). See infra/.env.example.
+    env_file:
+      - path: ./observability.env
+        required: false
+    volumes:
+      - kb-uploads-data:/data/kb-uploads
+      - runtime-uploads:/data/runtime-uploads
+      # Optional GitHub App private key. The whole directory is mounted read-only (instead of a
+      # compose `secrets:` file entry) so a missing key doesn't stop `docker compose up`; the
+      # backend reads ${GITHUB_APP_PRIVATE_KEY_PATH} (default /run/secrets/github-app-key.pem)
+      # only when a GitHub-backed project needs it.
+      - ./secrets:/run/secrets:ro
+    # host.docker.internal = the Docker host (Ollama, a local reranker, a host-run trace backend).
+    # Built into Docker Desktop; this makes it resolve on Linux Docker Engine too.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - platform
+    ports:
+      # Direct API access for curl / Swagger UI, on top of frontend-next's same-origin proxy to
+      # this container. Only /login/oauth2/:path* is proxied there, never a bare /login (that is the
+      # frontend's own page).
+      - "28080:8080"
+      # V4 Socket.IO runtime: io("http://localhost:28082", {path: "/v4/interact/socket"}). Not behind
+      # frontend-next's rewrites (they don't proxy WebSocket upgrades reliably).
+      - "28082:8082"
+    healthcheck:
+      # In-container port (published as 28080).
+      test: ["CMD-SHELL", "curl -f http://localhost:8080/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 60s
+
+  # frontend-next is the single browser-facing origin (UI + auth flow): next.config.ts's rewrites()
+  # proxy /api/v1, /bff, /auth, /oauth2, /login/oauth2, /logout, /v4, /handoff, /v3/api-docs and
+  # /swagger-ui to the backend server-side, so the backend's {baseUrl}-based redirects resolve to
+  # this origin (backend: server.forward-headers-strategy=framework).
+  frontend-next:
+    # Long-running service: come back by itself after an OOM kill (seen during image builds on a ~8 GB Docker VM).
+    restart: unless-stopped
+    build:
+      context: ../frontend-next
+      dockerfile: Dockerfile
+      args:
+        # Must match the runtime PLATFORM_INTERNAL_ORIGIN below — next.config.ts's rewrites()
+        # (standalone output) bakes this in at build time, not just runtime. See Dockerfile.
+        PLATFORM_INTERNAL_ORIGIN: http://backend:8080
+        # NEXT_PUBLIC_* is inlined into client bundles at build time, so it must be a build arg too.
+        NEXT_PUBLIC_PLATFORM_ORIGIN: http://localhost:23000
+        # Optional deep link into your trace viewer; placeholders {traceId}, {conversationId},
+        # {sessionId}. Empty = no trace links in the UI. See frontend-next/env.example.txt.
+        NEXT_PUBLIC_TRACES_URL_TEMPLATE: ${NEXT_PUBLIC_TRACES_URL_TEMPLATE:-}
+    environment:
+      NEXT_PUBLIC_PLATFORM_ORIGIN: http://localhost:23000
+      NEXT_PUBLIC_TRACES_URL_TEMPLATE: ${NEXT_PUBLIC_TRACES_URL_TEMPLATE:-}
+      PORT: "23000"
+      # Server-side (Server Component / route handler) fetches run *inside this container*, where
+      # `backend` is the real Docker Compose service DNS name (container-to-container - a
+      # host-published `localhost:28080` doesn't resolve from inside another container's network
+      # namespace the way it does from the host or a browser). See
+      # frontend-next/src/lib/platform-api/config.ts's INTERNAL_ORIGIN.
+      PLATFORM_INTERNAL_ORIGIN: http://backend:8080
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - platform
+    ports:
+      # Listen on 23000 *inside* the container too: Next's rewrite proxy sends its own listen port as
+      # X-Forwarded-Port, which the backend uses to build the OAuth2 redirect_uri. A 23000:3000 mapping
+      # would make that redirect_uri point at localhost:3000, which no IdP has registered.
+      - "23000:23000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:23000', r => process.exit(r.statusCode < 500 ? 0 : 1)).on('error', () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
